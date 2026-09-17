@@ -202,7 +202,7 @@
 
   var HISTORY_KEY = 'erodeck_play_history';
   var shuffleDeprioritize = localStorage.getItem('erodeck_shuffle_deprioritize') === '1';
-  var shuffleDedupe = localStorage.getItem('erodeck_shuffle_dedupe') === '1';
+  var shuffleDedupe = localStorage.getItem('erodeck_shuffle_dedupe') !== '0'; // one variant per work unless explicitly off
   var shuffleVideoFilter = localStorage.getItem('erodeck_shuffle_video_filter') || 'all'; // 'all' | 'videoOnly' | 'scriptOnly'
   var playAllAxis = localStorage.getItem('erodeck_playall_axis') || 'all'; // 'all' | 'multi' | 'single'
   // Random multi-axis: when on, single-axis (L0-only) items get a random pool of

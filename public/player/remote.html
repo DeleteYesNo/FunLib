@@ -369,6 +369,16 @@ html.sheet-open,html.sheet-open body{overflow:hidden;}
     <div class="loop-readout" id="loopReadout">No range selected.</div>
   </section>
 
+  <section class="card variant-card" id="variantCard" style="display:none">
+    <div class="section-head">
+      <div>
+        <div class="section-title">Script variant</div>
+        <div class="section-sub">Other script sets for this video. Switching keeps the playhead.</div>
+      </div>
+    </div>
+    <div class="loop-row" id="variantRow"></div>
+  </section>
+
   <section class="card synth-card">
     <div class="section-head">
       <div>
@@ -665,6 +675,8 @@ const els = {
   rangeModeBtn: document.getElementById('rangeModeBtn'),
   clearRangeBtn: document.getElementById('clearRangeBtn'),
   loopReadout: document.getElementById('loopReadout'),
+  variantCard: document.getElementById('variantCard'),
+  variantRow: document.getElementById('variantRow'),
   borrowBtn: document.getElementById('borrowBtn'),
   blankFillBtn: document.getElementById('blankFillBtn'),
   synthReadout: document.getElementById('synthReadout'),
@@ -2702,6 +2714,7 @@ function renderState() {
   if (!controlHeld('synth_borrow', state.borrow ? 1 : 0)) synthBorrow = !!state.borrow;
   if (!controlHeld('synth_blank_fill', state.blankFill ? 1 : 0)) synthBlankFill = !!state.blankFill;
   synthBorrowAvailable = !!state.borrowAvailable;
+  renderVariantCard(state);
   updateSynthUi();
 
   drawTimeline();
@@ -2794,6 +2807,31 @@ els.clearRangeBtn.addEventListener('click', function() {
   updateLoopUi();
   drawTimeline();
 });
+
+// Variant chips: one button per script set of the current work.
+let lastVariantKey = '';
+function renderVariantCard(state) {
+  const list = Array.isArray(state.variants) ? state.variants : [];
+  const key = list.map(function (v) { return v.id + ':' + v.label; }).join('|') + '#' + (state.variantId || '');
+  if (!list.length) { els.variantCard.style.display = 'none'; lastVariantKey = ''; return; }
+  els.variantCard.style.display = '';
+  if (key === lastVariantKey) return;
+  lastVariantKey = key;
+  els.variantRow.innerHTML = '';
+  list.forEach(function (v) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'loop-btn' + (v.id === state.variantId ? ' is-on' : '');
+    btn.textContent = (v.label || 'Variant') + (v.axisCount > 1 ? ' \u00b7 ' + v.axisCount + 'ax' : '');
+    btn.addEventListener('click', function () {
+      if (v.id === state.variantId) return;
+      Array.prototype.forEach.call(els.variantRow.children, function (b) { b.classList.remove('is-on'); });
+      btn.classList.add('is-on');
+      rpc('set_variant', { id: v.id }).catch(function () { showToast('Could not switch variant'); });
+    });
+    els.variantRow.appendChild(btn);
+  });
+}
 
 function updateSynthUi() {
   els.borrowBtn.classList.toggle('is-on', synthBorrow);

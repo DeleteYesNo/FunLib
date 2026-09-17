@@ -983,7 +983,10 @@ function serveVideosPage(req, res) {
 function serveVideoList(req, res) {
   try {
     const db = openDb(true)
-    const rows = db.prepare('SELECT id, threadName, thumbnailUrl, videoLinks, funscriptLinks, threadPostDate, importDate, isFavorite, axisCount, duration, workKey, variantLabel, isPrimary FROM videos').all()
+    let variantsAll = false
+    try { variantsAll = new URL(req.url, 'http://localhost').searchParams.get('variants') === 'all' } catch (e) {}
+    const where = (!variantsAll && loadSettings().groupVariants !== false) ? ' WHERE ' + SQL_PRIMARY_ONLY : ''
+    const rows = db.prepare('SELECT id, threadName, thumbnailUrl, videoLinks, funscriptLinks, threadPostDate, importDate, isFavorite, axisCount, duration, workKey, variantLabel, isPrimary FROM videos' + where).all()
     db.close()
 
     const results = rows.map(row => {

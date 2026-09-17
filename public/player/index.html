@@ -30,6 +30,7 @@ a { color: var(--accent2); text-decoration: none; }
 .header-left { display: flex; align-items: center; gap: 12px; }
 .header-left a { font-size: 14px; display: flex; align-items: center; gap: 4px; }
 .header-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.variant-select { font-size: 12px; background: var(--panel, #1a1a2e); color: var(--text); border: 1px solid #444; border-radius: 6px; padding: 3px 6px; max-width: 220px; }
 .header-right { display: flex; align-items: center; gap: 8px; }
 
 /* Connection status badge */
@@ -287,6 +288,7 @@ body.fullwindow.show-ui .fullwindow-exit { display: flex; opacity: 1; }
   <div class="header-left">
     <a href="/">&#9664; Library</a>
     <span class="header-title" id="videoTitle">FunLib Player</span>
+    <select id="variantSelect" class="variant-select" title="Script variant" style="display:none"></select>
   </div>
   <div class="header-right">
     <button class="queue-toggle" id="queueToggle" title="Toggle queue sidebar">
@@ -545,6 +547,90 @@ function init() {
 }
 
 // ===== LOAD FROM URL PARAMS =====
+// ---- Script variants of the current work (docs/library-layout.md) ----
+// { workKey, currentId, variants: [{ id, label, isPrimary, inheritAxes, threadName, funscriptLinks (effective), videoLinks }] }
+let currentVariants = null;
+let variantSwitchGen = 0;
+
+async function fetchVariants(videoId) {
+  if (!videoId) return null;
+  try {
+    const resp = await fetch('/api/videos/' + encodeURIComponent(videoId) + '/variants');
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return (data && Array.isArray(data.variants)) ? data : null;
+  } catch (e) { return null; }
+}
+
+function renderVariantSelect() {
+  const sel = document.getElementById('variantSelect');
+  if (!sel) return;
+  const list = currentVariants && currentVariants.variants ? currentVariants.variants : [];
+  if (list.length <= 1) { sel.style.display = 'none'; sel.innerHTML = ''; return; }
+  sel.innerHTML = '';
+  for (const v of list) {
+    const opt = document.createElement('option');
+    opt.value = v.id;
+    opt.textContent = (v.label || (v.isPrimary ? 'Main' : 'Variant')) + (v.axisCount > 1 ? ' \u00b7 ' + v.axisCount + ' axes' : '');
+    if (v.id === currentVariants.currentId) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  sel.style.display = '';
+}
+
+// Swap the script set of the current item without touching the video or the
+// playhead. Also rewrites the queue item so history / next play remember it.
+async function switchVariant(variantId) {
+  if (!currentVariants || variantId === currentVariants.currentId) return false;
+  const v = currentVariants.variants.find(x => x.id === variantId);
+  if (!v) return false;
+  const gen = ++variantSwitchGen;
+  const item = (isQueueMode && currentQueueIndex >= 0) ? queue[currentQueueIndex] : null;
+  const videoUrl = item ? item.videoUrl : (isScriptOnly ? '' : (videoEl.currentSrc || videoEl.src || ''));
+  const prevAxes = Object.keys(funscripts);
+  const releaseSynthPending = beginSynthPending();
+  try {
+    funscripts = {};
+    cachedHeatmap = null;
+    cachedHeatmapKey = '';
+    const links = v.funscriptLinks || {};
+    await loadFunscriptsFromLinks(links, (v.inheritAxes !== false && videoUrl) ? videoUrl : null);
+    if (gen !== variantSwitchGen) return false;
+    bfSnapshotOriginal();
+    await applySynthesis();
+    if (gen !== variantSwitchGen) return false;
+  } finally {
+    releaseSynthPending();
+  }
+  const newAxes = Object.keys(funscripts);
+  const removed = prevAxes.filter(a => !newAxes.includes(a));
+  if (isConnected && removed.length) sendAxesToNeutral(removed);
+
+  currentVariants.currentId = v.id;
+  document.getElementById('videoTitle').textContent = v.threadName || 'FunLib Player';
+  if (item) {
+    item.id = v.id;
+    item.title = v.threadName || item.title;
+    const links = v.funscriptLinks || {};
+    item.scriptUrl = links.Default || links[Object.keys(links)[0]] || '';
+    if (!item.videoUrl) item.funscriptLinks = links;
+    persistQueueState();
+    renderQueueList();
+  }
+  renderVariantSelect();
+  updateScriptInfo();
+  drawTimeline();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+  console.log('[FunLib] switched to variant:', v.label, v.id);
+  return true;
+}
+window.switchVariant = switchVariant;
+
+document.addEventListener('DOMContentLoaded', () => {
+  const sel = document.getElementById('variantSelect');
+  if (sel) sel.addEventListener('change', () => { switchVariant(sel.value); });
+});
+
 async function loadFromParams() {
   const params = new URLSearchParams(location.search);
   // Skip if queue mode (queue handles loading)
@@ -644,8 +730,16 @@ async function loadFromParams() {
         videoEl.src = vUrl;
       }
 
-      // Load funscripts
-      await loadFunscriptsFromLinks(fLinks, vUrl);
+      // Load funscripts (effective set: own files + inherited axes of the work)
+      const vinfo = await fetchVariants(videoId);
+      const cur = vinfo ? vinfo.variants.find(x => x.id === videoId) : null;
+      currentVariants = vinfo;
+      renderVariantSelect();
+      if (cur && Object.keys(cur.funscriptLinks || {}).length) {
+        await loadFunscriptsFromLinks(cur.funscriptLinks, cur.inheritAxes !== false ? vUrl : null);
+      } else {
+        await loadFunscriptsFromLinks(fLinks, vUrl);
+      }
     } catch (e) {
       console.error('Failed to load video by ID:', e);
     }
@@ -3638,13 +3732,22 @@ async function playQueueItem(index) {
 
     console.log('[FunLib] playQueueItem:', index, 'videoUrl=', item.videoUrl, 'scriptUrl=', item.scriptUrl, 'id=', item.id);
 
+    // Variants of this work (effective funscriptLinks per variant). One small
+    // request per item; on failure the legacy scriptUrl / auto-detect path runs.
+    currentVariants = null;
+    renderVariantSelect();
+    const vinfo = item.id ? await fetchVariants(item.id) : null;
+    if (gen !== queueLoadGen) return;
+    const curVariant = vinfo ? (vinfo.variants.find(x => x.id === item.id) || null) : null;
+    currentVariants = vinfo;
+
     // Script-only queue item: handle inline
     if (!item.videoUrl && item.id) {
       isScriptOnly = true;
       console.log('[FunLib] Script-only item detected');
 
-      // Load funscripts - prefer stored funscriptLinks, else fetch from API
-      let fLinks = item.funscriptLinks;
+      // Load funscripts - prefer the work's effective links, then stored funscriptLinks, else fetch from API
+      let fLinks = (curVariant && Object.keys(curVariant.funscriptLinks || {}).length) ? curVariant.funscriptLinks : item.funscriptLinks;
       if (!fLinks) {
         try {
           const resp = await fetch('/api/videos/' + encodeURIComponent(item.id) + '/detail');
@@ -3752,14 +3855,19 @@ async function playQueueItem(index) {
       console.log('[FunLib] Video item, setting src:', item.videoUrl);
       videoEl.src = item.videoUrl;
 
-      // Load funscript
-      if (item.scriptUrl) {
-        await loadSingleFunscript(item.scriptUrl, 'L0');
-      }
-      if (gen !== queueLoadGen) return;
-      // Auto-detect multi-axis
-      if (item.videoUrl) {
-        await autoDetectScripts(item.videoUrl);
+      // Load funscripts: the work's effective set (own files + inherited
+      // axes) when the library knows the item, else the legacy path.
+      if (curVariant && Object.keys(curVariant.funscriptLinks || {}).length) {
+        await loadFunscriptsFromLinks(curVariant.funscriptLinks, curVariant.inheritAxes !== false ? item.videoUrl : null);
+      } else {
+        if (item.scriptUrl) {
+          await loadSingleFunscript(item.scriptUrl, 'L0');
+        }
+        if (gen !== queueLoadGen) return;
+        // Auto-detect multi-axis
+        if (item.videoUrl) {
+          await autoDetectScripts(item.videoUrl);
+        }
       }
       if (gen !== queueLoadGen) return;
       // Synthesis (Random multi-axis + Blank-fill), re-bakeable from the remote.
@@ -3784,6 +3892,7 @@ async function playQueueItem(index) {
       sendAxesToNeutral(removedAxes);
     }
 
+    renderVariantSelect();
     updateScriptInfo();
     drawTimeline();
     renderQueueList();

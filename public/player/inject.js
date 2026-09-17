@@ -386,6 +386,7 @@
       gridItem.setAttribute('data-erodeck-id', videoData.id);
       var fLinks = videoData.funscriptLinks || {};
       gridItem.setAttribute('data-has-script', Object.keys(fLinks).length > 0 ? '1' : '0');
+      addCardTrashButton(gridItem, img, videoData);
     }
 
     // Script-only badge + click handler
@@ -582,6 +583,141 @@
       badge.textContent = count;
       badge.style.display = count > 0 ? 'inline-flex' : 'none';
     }
+  }
+
+  // ---- Trash (soft delete) on library cards ----
+  function addCardTrashButton(gridItem, img, videoData) {
+    var imageArea = findCardImageArea(img);
+    if (!imageArea || imageArea.querySelector('.erodeck-trash-btn')) return;
+    var wrapStyle = window.getComputedStyle(imageArea);
+    if (wrapStyle.position === 'static') imageArea.style.position = 'relative';
+    var btn = document.createElement('button');
+    btn.className = 'erodeck-trash-btn';
+    btn.title = 'Move to trash\u2026';
+    btn.innerHTML = '&#128465;';
+    btn.setAttribute('style', [
+      'position:absolute', 'top:8px', 'right:8px', 'z-index:16', 'width:28px', 'height:28px',
+      'border-radius:6px', 'border:1px solid rgba(255,255,255,0.15)', 'background:rgba(20,20,30,0.85)',
+      'color:#e4e4e7', 'font-size:14px', 'cursor:pointer', 'opacity:0', 'transition:opacity 0.15s',
+      'display:flex', 'align-items:center', 'justify-content:center'
+    ].join(';'));
+    gridItem.addEventListener('mouseenter', function() { btn.style.opacity = '1'; });
+    gridItem.addEventListener('mouseleave', function() { btn.style.opacity = '0'; var m = imageArea.querySelector('.erodeck-trash-menu'); if (m) m.remove(); });
+    btn.addEventListener('click', function(e) {
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      var old = imageArea.querySelector('.erodeck-trash-menu');
+      if (old) { old.remove(); return; }
+      fetch('/api/videos/' + encodeURIComponent(videoData.id) + '/variants').then(function(r) { return r.json(); }).catch(function() { return null; }).then(function(info) {
+        var list = info && info.variants ? info.variants : [];
+        var cur = list.filter(function(v) { return v.id === videoData.id; })[0];
+        var menu = document.createElement('div');
+        menu.className = 'erodeck-trash-menu';
+        menu.setAttribute('style', [
+          'position:absolute', 'top:40px', 'right:8px', 'z-index:17', 'min-width:200px',
+          'background:#1a1a2e', 'border:1px solid #444', 'border-radius:8px', 'padding:6px',
+          'box-shadow:0 8px 24px rgba(0,0,0,0.6)', 'font-size:12px', 'color:#e4e4e7', 'text-align:left'
+        ].join(';'));
+        var opts = [{ scope: 'variant', label: 'Move to trash: this script set' + (list.length > 1 && cur ? ' (' + cur.label + ')' : '') }];
+        if (list.length > 1) opts.push({ scope: 'work', label: 'Move to trash: whole work (' + list.length + ' sets)' });
+        opts.push({ scope: '', label: 'Cancel' });
+        opts.forEach(function(o) {
+          var it = document.createElement('div');
+          it.textContent = o.label;
+          it.setAttribute('style', 'padding:7px 10px;border-radius:6px;cursor:pointer;' + (o.scope ? 'color:#fca5a5' : 'color:#a1a1aa'));
+          it.addEventListener('mouseenter', function() { it.style.background = 'rgba(255,255,255,0.06)'; });
+          it.addEventListener('mouseleave', function() { it.style.background = ''; });
+          it.addEventListener('click', function(ev) {
+            ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+            menu.remove();
+            if (!o.scope) return;
+            fetch('/api/videos/' + encodeURIComponent(videoData.id) + '/trash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: o.scope }) })
+              .then(function(r) { return r.json().then(function(d) { return { ok: r.ok && d.ok, d: d }; }); })
+              .then(function(res) {
+                if (!res.ok) { showToast('Delete failed: ' + (res.d && res.d.error ? res.d.error : 'unknown')); return; }
+                var ids = res.d.removedIds || [videoData.id];
+                for (var i = 0; i < ids.length; i++) {
+                  var g = document.querySelector('[data-erodeck-id="' + ids[i].replace(/"/g, '') + '"]');
+                  if (g) g.remove();
+                }
+                showToast('Moved to trash \u2014 restore from Trash in the sidebar');
+              })
+              .catch(function(err) { showToast('Delete failed: ' + err); });
+          }, true);
+          menu.appendChild(it);
+        });
+        imageArea.appendChild(menu);
+      });
+    }, true);
+    imageArea.appendChild(btn);
+  }
+
+  // ---- Trash panel (restore / purge) ----
+  var trashPanelOpen = false;
+  function toggleTrashPanel() {
+    trashPanelOpen = !trashPanelOpen;
+    if (trashPanelOpen && historyPanelOpen) toggleHistoryPanel();
+    var panel = document.getElementById('erodeck-trash-panel');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'erodeck-trash-panel';
+      panel.setAttribute('style', [
+        'position:fixed', 'top:0', 'left:-400px', 'width:400px', 'height:100vh',
+        'background:#141414', 'border-left:1px solid #2a2a2a', 'z-index:100004',
+        'transition:left 0.25s ease', 'overflow-y:auto', 'display:flex', 'flex-direction:column',
+        'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', 'font-size:13px', 'color:#e0e0e0'
+      ].join(';'));
+      document.body.appendChild(panel);
+    }
+    panel.style.left = trashPanelOpen ? '256px' : '-400px';
+    if (trashPanelOpen) renderTrashPanel();
+  }
+  function fmtTrashTs(ts) { try { return new Date(ts).toLocaleString(); } catch (e) { return ts || ''; } }
+  function renderTrashPanel() {
+    var panel = document.getElementById('erodeck-trash-panel');
+    if (!panel) return;
+    var btnStyle = 'padding:4px 10px;border-radius:6px;border:1px solid #2a2a2a;background:#1e1e1e;cursor:pointer;font-size:12px;';
+    panel.innerHTML = '<div style="padding:14px 16px;border-bottom:1px solid #2a2a2a;display:flex;align-items:center;justify-content:space-between;flex-shrink:0">' +
+      '<span style="font-size:15px;font-weight:600">Trash</span><div style="display:flex;gap:6px">' +
+      '<button id="erodeck-trash-empty" style="' + btnStyle + 'color:#ef4444">Empty trash</button>' +
+      '<button id="erodeck-trash-close" style="' + btnStyle + 'color:#e0e0e0">Close</button></div></div>' +
+      '<div id="erodeck-trash-list" style="flex:1;overflow-y:auto;padding:8px;color:#888">Loading\u2026</div>';
+    panel.querySelector('#erodeck-trash-close').addEventListener('click', toggleTrashPanel);
+    panel.querySelector('#erodeck-trash-empty').addEventListener('click', function() {
+      if (!confirm('Permanently delete everything in the trash? This cannot be undone.')) return;
+      trashApi('/api/trash/purge', { id: 'all' }).then(function() { showToast('Trash emptied'); renderTrashPanel(); });
+    });
+    fetch('/api/trash').then(function(r) { return r.json(); }).then(function(data) {
+      var list = panel.querySelector('#erodeck-trash-list');
+      var entries = data.entries || [];
+      if (!entries.length) { list.innerHTML = '<div style="padding:40px 16px;text-align:center">Trash is empty</div>'; return; }
+      list.innerHTML = '';
+      entries.forEach(function(e) {
+        var row = document.createElement('div');
+        row.setAttribute('style', 'padding:8px 6px;border-bottom:1px solid #2a2a2a;font-size:12px;color:#e0e0e0');
+        var what = e.scope === 'work' ? 'whole work' : ('script set' + (e.label ? ' \u00b7 ' + e.label : ''));
+        row.innerHTML = '<div style="font-weight:600;word-break:break-word"></div>' +
+          '<div style="color:#888;margin:2px 0 6px">' + what + ' \u00b7 ' + (e.paths ? e.paths.length : 0) + ' path(s) \u00b7 ' + fmtTrashTs(e.ts) + '</div>' +
+          '<div style="display:flex;gap:6px"><button class="erodeck-trash-restore" style="' + btnStyle + 'color:#4ade80">Restore</button>' +
+          '<button class="erodeck-trash-purge" style="' + btnStyle + 'color:#ef4444">Delete forever</button></div>';
+        row.querySelector('div').textContent = e.title || e.work || '(untitled)';
+        row.querySelector('.erodeck-trash-restore').addEventListener('click', function() {
+          trashApi('/api/trash/restore', { id: e.id }).then(function(r) {
+            if (r && r.ok) { showToast('Restored \u2014 rescanning, reload the page in a moment'); renderTrashPanel(); }
+            else showToast('Restore failed: ' + ((r && (r.error || (r.conflicts && r.conflicts.join(', ')))) || 'unknown'));
+          });
+        });
+        row.querySelector('.erodeck-trash-purge').addEventListener('click', function() {
+          if (!confirm('Permanently delete "' + (e.title || e.work) + '"?')) return;
+          trashApi('/api/trash/purge', { id: e.id }).then(function() { showToast('Deleted forever'); renderTrashPanel(); });
+        });
+        list.appendChild(row);
+      });
+    }).catch(function() { panel.querySelector('#erodeck-trash-list').textContent = 'Could not load the trash list'; });
+  }
+  function trashApi(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r) { return r.json().then(function(d) { d.ok = r.ok && d.ok !== false; return d; }); })
+      .catch(function(e) { return { ok: false, error: String(e) }; });
   }
 
   function showToast(msg) {
@@ -1576,6 +1712,7 @@
         '<div id="ed-playall-menu" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:2px;background:#1a1a2e;border:1px solid #333;border-radius:6px;padding:4px 0;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,0.5)"></div>',
         '</div>',
         '<button id="ed-history-btn"><span style="font-size:14px">&#128336;</span> History</button>',
+        '<button id="ed-trash-btn"><span style="font-size:14px">&#128465;</span> Trash</button>',
         '<button id="ed-noscript-btn"><span style="font-size:14px">&#128683;</span> No Script</button>',
         '<div style="display:flex;gap:4px;padding:0 0 0 0">',
         '<button id="ed-multi-btn" style="flex:1;justify-content:center"><span style="font-size:12px">&#9733;</span> Multi</button>',
@@ -1856,6 +1993,7 @@
       });
 
       document.getElementById('ed-history-btn').addEventListener('click', toggleHistoryPanel);
+      document.getElementById('ed-trash-btn').addEventListener('click', toggleTrashPanel);
       document.getElementById('ed-noscript-btn').addEventListener('click', toggleNoScriptFilter);
       document.getElementById('ed-multi-btn').addEventListener('click', function() { setAxisFilter('multi'); });
       document.getElementById('ed-single-btn').addEventListener('click', function() { setAxisFilter('single'); });

@@ -1506,6 +1506,9 @@
           localStorage.setItem('erodeck_blank_fill', payload.enabled ? '1' : '0');
           if (typeof rebakeSynthesis === 'function') await rebakeSynthesis();
           break;
+        case 'trash_current':
+          if (typeof trashCurrent === 'function') return await trashCurrent(payload && payload.scope === 'work' ? 'work' : 'variant');
+          break;
         case 'set_variant':
           if (typeof switchVariant === 'function' && payload && payload.id) return { switched: await switchVariant(String(payload.id)) };
           break;
@@ -1655,6 +1658,7 @@
       blankFill: (typeof localStorage !== 'undefined' && localStorage.getItem('erodeck_blank_fill') === '1'),
       borrowAvailable: !!(typeof _synthPool !== 'undefined' && _synthPool),
       // Script variants of the current work (player selector mirrored on the phone)
+      canTrash: !!(typeof currentTrashTarget === 'function' && currentTrashTarget()),
       variantId: (typeof currentVariants !== 'undefined' && currentVariants) ? currentVariants.currentId : '',
       variants: (typeof currentVariants !== 'undefined' && currentVariants && currentVariants.variants.length > 1)
         ? currentVariants.variants.map(function (v) { return { id: v.id, label: v.label, isPrimary: !!v.isPrimary, axisCount: v.axisCount || 0 }; })

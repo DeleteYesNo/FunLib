@@ -403,6 +403,14 @@ html.sheet-open,html.sheet-open body{overflow:hidden;}
     </div>
   </section>
 
+  <section class="card mini-card" id="trashCard" style="display:none">
+    <div class="mini-title">This work</div>
+    <div class="mini-sub" id="trashSub">Move the current item to the trash folder of its media root. Restore from the desktop library sidebar.</div>
+    <div class="actions-row">
+      <button id="trashBtn" class="ghost-btn" type="button">Move to trash…</button>
+    </div>
+  </section>
+
   <section class="card mini-card" id="desktopCard">
     <div class="mini-title">Desktop player</div>
     <div class="slider-head" style="margin-top:4px;">
@@ -675,6 +683,9 @@ const els = {
   rangeModeBtn: document.getElementById('rangeModeBtn'),
   clearRangeBtn: document.getElementById('clearRangeBtn'),
   loopReadout: document.getElementById('loopReadout'),
+  trashCard: document.getElementById('trashCard'),
+  trashSub: document.getElementById('trashSub'),
+  trashBtn: document.getElementById('trashBtn'),
   variantCard: document.getElementById('variantCard'),
   variantRow: document.getElementById('variantRow'),
   borrowBtn: document.getElementById('borrowBtn'),
@@ -2715,6 +2726,7 @@ function renderState() {
   if (!controlHeld('synth_blank_fill', state.blankFill ? 1 : 0)) synthBlankFill = !!state.blankFill;
   synthBorrowAvailable = !!state.borrowAvailable;
   renderVariantCard(state);
+  els.trashCard.style.display = state.canTrash ? '' : 'none';
   updateSynthUi();
 
   drawTimeline();
@@ -2807,6 +2819,23 @@ els.clearRangeBtn.addEventListener('click', function() {
   updateLoopUi();
   drawTimeline();
 });
+
+// Trash: two taps (sheet item = confirmation), then the player does the work.
+els.trashBtn.addEventListener('click', function () {
+  const state = latestState || {};
+  const list = Array.isArray(state.variants) ? state.variants : [];
+  const cur = list.find(function (v) { return v.id === state.variantId; });
+  const items = [
+    { icon: '\uD83D\uDDD1', label: 'Only this script set', sub: cur ? cur.label : (state.title || ''), onClick: function () { doTrash('variant'); } }
+  ];
+  if (list.length > 1) items.push({ icon: '\uD83D\uDDD1', label: 'The whole work', sub: list.length + ' script sets, video included', onClick: function () { doTrash('work'); } });
+  openSheet({ title: 'Move to trash', subtitle: state.title || '', items: items, footer: { hint: 'Files go to _trash/ inside the media folder. Restore or purge from the desktop library sidebar.' } });
+});
+function doTrash(scope) {
+  rpc('trash_current', { scope: scope }, 30000)
+    .then(function (r) { showToast(r && r.ok ? 'Moved to trash' : 'Delete failed: ' + ((r && r.error) || 'unknown')); })
+    .catch(function (e) { showToast('Delete failed: ' + (e && e.message ? e.message : e)); });
+}
 
 // Variant chips: one button per script set of the current work.
 let lastVariantKey = '';

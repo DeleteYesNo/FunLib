@@ -2721,6 +2721,14 @@ http.createServer = function(listener) {
     } else if (pathname.match(/^\/api\/videos\/([^/]+)\/reveal$/) && req.method === 'POST') {
       const videoId = decodeURIComponent(pathname.match(/^\/api\/videos\/([^/]+)\/reveal$/)[1])
       serveRevealVideo(req, res, videoId)
+    } else if (pathname.match(/^\/api\/videos\/([^/]+)\/trash$/) && req.method === 'POST') {
+      serveTrashVideo(req, res, decodeURIComponent(pathname.match(/^\/api\/videos\/([^/]+)\/trash$/)[1]))
+    } else if (pathname === '/api/trash' && req.method === 'GET') {
+      serveTrashList(req, res)
+    } else if (pathname === '/api/trash/restore' && req.method === 'POST') {
+      serveTrashRestore(req, res)
+    } else if (pathname === '/api/trash/purge' && req.method === 'POST') {
+      serveTrashPurge(req, res)
     } else if (pathname.match(/^\/api\/videos\/([^/]+)\/variants$/)) {
       serveVideoVariants(req, res, decodeURIComponent(pathname.match(/^\/api\/videos\/([^/]+)\/variants$/)[1]))
     } else if (pathname.match(/^\/api\/videos\/([^/]+)\/detail$/)) {
@@ -3290,6 +3298,286 @@ function serveVideoVariants(req, res, videoId) {
     res.writeHead(500, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: e.message }))
   }
+}
+
+// --- Trash: soft delete of a work or one of its script variants ---
+// docs/library-layout.md. Files move to <media root>/_trash/<stamp>/<relative
+// path> (never deleted outright); every action is appended to
+// <media root>/_trash/deleted.jsonl so FunPairDL can mark the topic as deleted
+// and ignore the trashed copy. Restore moves the same paths back; purge
+// removes them for good.
+const DELETED_LOG_NAME = 'deleted.jsonl'
+const MEDIA_FILE_RE = /\.(mp4|mkv|webm|avi|mov|flv|wmv|mp3|wav|funscript)$/i
+
+function trashDirFor(folderIdx) { return path.join(MEDIA_DIRS[folderIdx], TRASH_DIR_NAME) }
+function trashStamp() { return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-') }
+
+function appendDeletedLog(folderIdx, entry) {
+  const dir = trashDirFor(folderIdx)
+  fs.mkdirSync(dir, { recursive: true })
+  fs.appendFileSync(path.join(dir, DELETED_LOG_NAME), JSON.stringify(entry) + '\n', 'utf8')
+}
+
+function readDeletedLog(folderIdx) {
+  const p = path.join(trashDirFor(folderIdx), DELETED_LOG_NAME)
+  if (!fs.existsSync(p)) return []
+  const out = []
+  for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
+    const t = line.trim()
+    if (!t) continue
+    try { out.push(JSON.parse(t)) } catch (e) {}
+  }
+  return out
+}
+
+// rename with a copy fallback across volumes; works for files and directories
+async function movePath(src, dst) {
+  await fs.promises.mkdir(path.dirname(dst), { recursive: true })
+  try {
+    await fs.promises.rename(src, dst)
+  } catch (e) {
+    if (e.code !== 'EXDEV') throw e
+    await fs.promises.cp(src, dst, { recursive: true, errorOnExist: true, force: false })
+    await fs.promises.rm(src, { recursive: true, force: true })
+  }
+}
+
+// Absolute media files a row owns (its own video + its own scripts)
+function rowOwnFiles(row) {
+  const files = new Set()
+  for (const col of ['videoLinks', 'funscriptLinks']) {
+    let links = {}
+    try { links = JSON.parse(row[col] || '{}') } catch (e) {}
+    for (const url of Object.values(links)) {
+      const loc = typeof url === 'string' ? relPathFromMediaUrl(url) : null
+      if (loc && MEDIA_DIRS[loc.folderIdx]) files.add(path.join(MEDIA_DIRS[loc.folderIdx], loc.rel))
+    }
+  }
+  return files
+}
+
+function listMediaFilesSync(dir, out) {
+  out = out || []
+  let entries = []
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { return out }
+  for (const e of entries) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) listMediaFilesSync(p, out)
+    else if (MEDIA_FILE_RE.test(e.name)) out.push(p)
+  }
+  return out
+}
+
+function sameFile(a, b) { return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() }
+
+// Decide what to move for a trash request. Returns { folderIdx, moves: [abs], rows }
+// moves are whole folders when every media file inside belongs to the rows
+// being removed, otherwise individual files. A video shared with rows that
+// stay (flat variants of a primary) is never moved.
+function planTrash(db, row, scope) {
+  const group = row.workKey ? db.prepare('SELECT * FROM videos WHERE workKey = ?').all(row.workKey) : [row]
+  const targets = scope === 'work' ? group : [row]
+  const staying = group.filter(r => !targets.some(t => t.id === r.id))
+  const keep = new Set()
+  for (const r of staying) for (const f of rowOwnFiles(r)) keep.add(path.resolve(f).toLowerCase())
+
+  const anyUrl = firstMediaUrl(row, 'videoLinks') || firstMediaUrl(row, 'funscriptLinks')
+  const loc = relPathFromMediaUrl(anyUrl)
+  if (!loc) throw new Error('Row has no local media')
+  const folderIdx = loc.folderIdx
+  const root = MEDIA_DIRS[folderIdx]
+
+  // files to remove = own files of the targets, minus anything a staying row still uses
+  const files = new Set()
+  for (const t of targets) for (const f of rowOwnFiles(t)) if (!keep.has(path.resolve(f).toLowerCase())) files.add(path.resolve(f))
+  const fileList = Array.from(files).filter(f => fs.existsSync(f))
+
+  // Collapse to whole folders where possible: a folder is taken when every
+  // media file under it is in `files` and it is not the media root itself.
+  const moves = []
+  const covered = new Set()
+  const dirs = Array.from(new Set(fileList.map(f => path.dirname(f))))
+  // deepest first so an .alt subfolder is judged before its parent
+  dirs.sort((a, b) => b.length - a.length)
+  const takenDirs = []
+  const candidates = new Set()
+  for (const d of dirs) { candidates.add(d); const parent = path.dirname(d); if (!sameFile(parent, root) && parent !== d) candidates.add(parent) }
+  for (const d of Array.from(candidates).sort((a, b) => a.length - b.length)) {
+    if (sameFile(d, root)) continue
+    if (!d.toLowerCase().startsWith(path.resolve(root).toLowerCase())) continue
+    if (takenDirs.some(t => d.toLowerCase().startsWith(t.toLowerCase() + path.sep))) continue
+    const inside = listMediaFilesSync(d)
+    if (inside.length === 0) continue
+    const allOurs = inside.every(f => files.has(path.resolve(f)))
+    if (allOurs) { takenDirs.push(d); moves.push(d); for (const f of inside) covered.add(path.resolve(f).toLowerCase()) }
+  }
+  for (const f of fileList) if (!covered.has(f.toLowerCase())) moves.push(f)
+  return { folderIdx, root, moves, rows: targets, group, staying }
+}
+
+function serveTrashVideo(req, res, videoId) {
+  let body = ''
+  req.on('data', c => { body += c })
+  req.on('end', async () => {
+    let scope = 'variant'
+    try { const p = JSON.parse(body || '{}'); if (p.scope === 'work') scope = 'work' } catch (e) {}
+    if (!acquireMaintenanceLock(res)) return
+    const db = openDb()
+    try {
+      const row = db.prepare('SELECT * FROM videos WHERE id = ?').get(videoId)
+      if (!row) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Video not found' })); return }
+      const plan = planTrash(db, row, scope)
+      const stamp = trashStamp()
+      const trashBase = path.join(trashDirFor(plan.folderIdx), stamp)
+      const moved = []
+      for (const src of plan.moves) {
+        const rel = path.relative(plan.root, src).replace(/\\/g, '/')
+        const dst = path.join(trashBase, rel)
+        await movePath(src, dst)
+        moved.push(rel)
+      }
+      // sidecar facts for FunPairDL
+      let sidecar = null
+      const loc = rowMediaDir(row)
+      if (loc) sidecar = readSidecar(loc.dir) // may already be moved; fine (null)
+      const entry = {
+        id: nanoid(12), ts: new Date().toISOString(), action: 'trash', scope,
+        folderIdx: plan.folderIdx, stamp,
+        work: plan.group.find(r => r.isPrimary === 1) ? plan.group.find(r => r.isPrimary === 1).threadName : row.threadName,
+        title: row.threadName, label: row.isPrimary === 1 ? '' : (row.variantLabel || ''),
+        rowIds: plan.rows.map(r => r.id), titles: plan.rows.map(r => r.threadName),
+        paths: moved,
+        pair_id: sidecar && sidecar.pair_id ? String(sidecar.pair_id) : '',
+        source_url: sidecar && sidecar.source && sidecar.source.url ? String(sidecar.source.url) : (row.sourceURL || ''),
+      }
+      appendDeletedLog(plan.folderIdx, entry)
+      const del = db.prepare('DELETE FROM videos WHERE id = ?')
+      const tx = db.transaction(rows => { for (const r of rows) del.run(r.id) })
+      tx(plan.rows)
+      for (const r of plan.rows) {
+        if (r.thumbnailUrl && r.thumbnailUrl.startsWith('/thumbnails/')) {
+          try { fs.unlinkSync(path.join(THUMBNAILS_DIR, path.basename(r.thumbnailUrl))) } catch (e) {}
+        }
+      }
+      // A staying primary may have lost nothing, but a staying variant whose
+      // primary left needs re-grouping; the metadata pass is cheap.
+      db.close()
+      if (plan.staying.length) setTimeout(() => { applyLibraryMetadata().catch(() => {}) }, 50)
+      console.log(`> Trash: ${scope} "${row.threadName}" → ${moved.length} path(s) into _trash/${stamp}`)
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+      res.end(JSON.stringify({ ok: true, entry, removedIds: plan.rows.map(r => r.id), moved }))
+    } catch (e) {
+      try { db.close() } catch (e2) {}
+      console.error('> Trash error:', e.message)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    } finally {
+      releaseMaintenanceLock()
+    }
+  })
+}
+
+// Entries still sitting in the trash (trash events minus restore/purge events)
+function activeTrashEntries() {
+  const out = []
+  for (let fi = 0; fi < MEDIA_DIRS.length; fi++) {
+    const log = readDeletedLog(fi)
+    const state = new Map()
+    for (const e of log) {
+      if (e.action === 'trash' && e.id) state.set(e.id, e)
+      else if ((e.action === 'restore' || e.action === 'purge') && e.ref) state.delete(e.ref)
+    }
+    for (const e of state.values()) out.push({ ...e, folderIdx: fi, root: MEDIA_DIRS[fi] })
+  }
+  out.sort((a, b) => String(b.ts).localeCompare(String(a.ts)))
+  return out
+}
+
+function serveTrashList(req, res) {
+  try {
+    const entries = activeTrashEntries().map(e => ({ id: e.id, ts: e.ts, scope: e.scope, folderIdx: e.folderIdx, work: e.work, title: e.title, label: e.label, titles: e.titles, paths: e.paths, stamp: e.stamp }))
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+    res.end(JSON.stringify({ entries }))
+  } catch (e) {
+    res.writeHead(500, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: e.message }))
+  }
+}
+
+function readJsonBody(req) {
+  return new Promise(resolve => {
+    let body = ''
+    req.on('data', c => { body += c })
+    req.on('end', () => { try { resolve(JSON.parse(body || '{}')) } catch (e) { resolve({}) } })
+  })
+}
+
+function serveTrashRestore(req, res) {
+  readJsonBody(req).then(async p => {
+    if (!acquireMaintenanceLock(res)) return
+    try {
+      const entry = activeTrashEntries().find(e => e.id === p.id)
+      if (!entry) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Trash entry not found' })); return }
+      const base = path.join(trashDirFor(entry.folderIdx), entry.stamp)
+      const conflicts = entry.paths.filter(rel => fs.existsSync(path.join(entry.root, rel)))
+      if (conflicts.length) {
+        res.writeHead(409, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Something already exists at the original location', conflicts }))
+        return
+      }
+      const restored = []
+      for (const rel of entry.paths) {
+        const src = path.join(base, rel)
+        if (!fs.existsSync(src)) continue
+        await movePath(src, path.join(entry.root, rel))
+        restored.push(rel)
+      }
+      try { fs.rmSync(base, { recursive: true, force: true }) } catch (e) {} // leftovers (empty dirs)
+      appendDeletedLog(entry.folderIdx, { id: nanoid(12), ts: new Date().toISOString(), action: 'restore', ref: entry.id, paths: restored })
+      console.log(`> Trash: restored ${restored.length} path(s) of "${entry.title}"`)
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+      res.end(JSON.stringify({ ok: true, restored }))
+      // bring the rows back
+      setTimeout(async () => {
+        if (!acquireMaintenanceLock(null)) return
+        try { await scanFolders(entry.root); await updateMissingFunscriptLinks(); await applyLibraryMetadata() } finally { releaseMaintenanceLock() }
+      }, 100)
+    } catch (e) {
+      console.error('> Trash restore error:', e.message)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    } finally {
+      releaseMaintenanceLock()
+    }
+  })
+}
+
+function serveTrashPurge(req, res) {
+  readJsonBody(req).then(async p => {
+    if (!acquireMaintenanceLock(res)) return
+    try {
+      const all = activeTrashEntries()
+      const targets = p.id === 'all' ? all : all.filter(e => e.id === p.id)
+      if (!targets.length) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Trash entry not found' })); return }
+      let purged = 0
+      for (const entry of targets) {
+        const base = path.join(trashDirFor(entry.folderIdx), entry.stamp)
+        for (const rel of entry.paths) { try { fs.rmSync(path.join(base, rel), { recursive: true, force: true }) } catch (e) {} }
+        try { fs.rmSync(base, { recursive: true, force: true }) } catch (e) {}
+        appendDeletedLog(entry.folderIdx, { id: nanoid(12), ts: new Date().toISOString(), action: 'purge', ref: entry.id })
+        purged++
+      }
+      console.log(`> Trash: purged ${purged} entr${purged === 1 ? 'y' : 'ies'}`)
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+      res.end(JSON.stringify({ ok: true, purged }))
+    } catch (e) {
+      console.error('> Trash purge error:', e.message)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message }))
+    } finally {
+      releaseMaintenanceLock()
+    }
+  })
 }
 
 // --- Start Next.js with original startServer ---

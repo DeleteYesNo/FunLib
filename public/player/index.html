@@ -30,6 +30,16 @@ a { color: var(--accent2); text-decoration: none; }
 .header-left { display: flex; align-items: center; gap: 12px; }
 .header-left a { font-size: 14px; display: flex; align-items: center; gap: 4px; }
 .header-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.trash-btn { font-size: 14px; }
+.fl-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 100010; display: flex; align-items: center; justify-content: center; }
+.fl-dialog { background: #1a1a2e; color: var(--text); border: 1px solid #444; border-radius: 10px; padding: 18px 20px; width: min(440px, 92vw); box-shadow: 0 12px 40px rgba(0,0,0,0.6); font-size: 13px; }
+.fl-dialog h3 { margin: 0 0 10px; font-size: 15px; }
+.fl-dialog label { display: flex; gap: 8px; align-items: flex-start; padding: 8px 6px; border-radius: 6px; cursor: pointer; }
+.fl-dialog label:hover { background: rgba(255,255,255,0.05); }
+.fl-dialog .fl-note { color: #9ca3af; font-size: 12px; margin: 10px 0 14px; }
+.fl-dialog .fl-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.fl-dialog button { padding: 6px 14px; border-radius: 6px; border: 1px solid #444; background: #26263a; color: var(--text); cursor: pointer; }
+.fl-dialog button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
 .variant-select { font-size: 12px; background: var(--panel, #1a1a2e); color: var(--text); border: 1px solid #444; border-radius: 6px; padding: 3px 6px; max-width: 220px; }
 .header-right { display: flex; align-items: center; gap: 8px; }
 
@@ -291,6 +301,7 @@ body.fullwindow.show-ui .fullwindow-exit { display: flex; opacity: 1; }
     <select id="variantSelect" class="variant-select" title="Script variant" style="display:none"></select>
   </div>
   <div class="header-right">
+    <button class="btn trash-btn" id="trashBtn" title="Move this work to trash…">&#128465;</button>
     <button class="queue-toggle" id="queueToggle" title="Toggle queue sidebar">
       &#9776; Queue
       <span class="queue-badge" id="queueBadge">0</span>
@@ -629,7 +640,99 @@ window.switchVariant = switchVariant;
 document.addEventListener('DOMContentLoaded', () => {
   const sel = document.getElementById('variantSelect');
   if (sel) sel.addEventListener('change', () => { switchVariant(sel.value); });
+  const tb = document.getElementById('trashBtn');
+  if (tb) tb.addEventListener('click', openTrashDialog);
 });
+
+// ---- Trash (soft delete; docs/library-layout.md) ----
+// What "delete" would act on right now: the current script set and its work.
+function currentTrashTarget() {
+  if (currentVariants && currentVariants.currentId) {
+    const v = currentVariants.variants.find(x => x.id === currentVariants.currentId);
+    return { id: currentVariants.currentId, title: v ? v.threadName : '', label: v ? v.label : '', variants: currentVariants.variants.length };
+  }
+  const item = (isQueueMode && currentQueueIndex >= 0) ? queue[currentQueueIndex] : null;
+  if (item && item.id) return { id: item.id, title: item.title || '', label: '', variants: 1 };
+  const id = new URLSearchParams(location.search).get('id');
+  return id ? { id, title: document.getElementById('videoTitle').textContent, label: '', variants: 1 } : null;
+}
+window.currentTrashTarget = currentTrashTarget;
+
+function stopCurrentPlayback() {
+  try { if (timingSource && !timingSource.paused && typeof timingSource.pause === 'function') timingSource.pause(); } catch (e) {}
+  if (isConnected) { try { sendAxesToNeutral(Object.keys(funscripts)); } catch (e) {} }
+  funscripts = {};
+  cachedHeatmap = null;
+  cachedHeatmapKey = '';
+  currentVariants = null;
+  renderVariantSelect();
+  try { videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); } catch (e) {}
+  document.getElementById('videoTitle').textContent = 'FunLib Player';
+  updateScriptInfo();
+  drawTimeline();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+}
+
+// scope: 'variant' (only this script set) | 'work' (every script set of the work)
+async function trashCurrent(scope) {
+  const t = currentTrashTarget();
+  if (!t) return { ok: false, error: 'Nothing is playing' };
+  scope = scope === 'work' ? 'work' : 'variant';
+  let data = {};
+  let resp;
+  try {
+    resp = await fetch('/api/videos/' + encodeURIComponent(t.id) + '/trash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope }) });
+    data = await resp.json().catch(() => ({}));
+  } catch (e) { return { ok: false, error: String(e) }; }
+  if (!resp.ok || !data.ok) {
+    showQueueNotice('Delete failed: ' + (data.error || resp.status));
+    return { ok: false, error: data.error || String(resp.status) };
+  }
+  const removed = new Set(data.removedIds || [t.id]);
+  if (isQueueMode) {
+    const wasIndex = currentQueueIndex;
+    for (let i = queue.length - 1; i >= 0; i--) if (removed.has(queue[i].id)) removeQueueIndex(i);
+    if (queue.length === 0) stopCurrentPlayback();
+    else playQueueItem(Math.min(Math.max(wasIndex, 0), queue.length - 1));
+  } else {
+    stopCurrentPlayback();
+  }
+  showQueueNotice('Moved to trash: ' + (t.title || 'item'));
+  console.log('[FunLib] trashed', scope, t.id, data.moved);
+  return { ok: true, entry: data.entry, removedIds: Array.from(removed) };
+}
+window.trashCurrent = trashCurrent;
+
+function openTrashDialog() {
+  const t = currentTrashTarget();
+  if (!t) { showQueueNotice('Nothing is playing'); return; }
+  if (document.querySelector('.fl-overlay')) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'fl-overlay';
+  const many = t.variants > 1;
+  overlay.innerHTML =
+    '<div class="fl-dialog" role="dialog" aria-modal="true">' +
+      '<h3>Move to trash</h3>' +
+      '<div style="margin-bottom:6px;color:#d4d4d8;word-break:break-word"></div>' +
+      '<label><input type="radio" name="flTrashScope" value="variant" checked><span><b>Only this script set</b>' + (many ? ' (' + (t.label || 'Main') + ')' : '') + '<br><span style="color:#9ca3af">The video stays if another script set still uses it.</span></span></label>' +
+      (many ? '<label><input type="radio" name="flTrashScope" value="work"><span><b>The whole work</b> (' + t.variants + ' script sets)<br><span style="color:#9ca3af">Video and every script set go to the trash together.</span></span></label>' : '') +
+      '<div class="fl-note">Files are moved to the <code>_trash/</code> folder of the media root and can be restored from the library sidebar (Trash).</div>' +
+      '<div class="fl-actions"><button type="button" class="fl-cancel">Cancel</button><button type="button" class="fl-ok danger">Move to trash</button></div>' +
+    '</div>';
+  overlay.querySelector('div > div').textContent = t.title;
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector('.fl-cancel').addEventListener('click', close);
+  overlay.querySelector('.fl-ok').addEventListener('click', async () => {
+    const scope = overlay.querySelector('input[name="flTrashScope"]:checked').value;
+    overlay.querySelector('.fl-ok').disabled = true;
+    await trashCurrent(scope);
+    close();
+  });
+  document.body.appendChild(overlay);
+}
 
 async function loadFromParams() {
   const params = new URLSearchParams(location.search);

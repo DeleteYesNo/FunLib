@@ -1,0 +1,14 @@
+{
+  "/_not-found/page": "/_not-found",
+  "/api/import/clear/route": "/api/import/clear",
+  "/api/import/[id]/route": "/api/import/[id]",
+  "/api/import/queue/route": "/api/import/queue",
+  "/api/videos/[id]/route": "/api/videos/[id]",
+  "/api/videos/[id]/favorite/route": "/api/videos/[id]/favorite",
+  "/api/videos/route": "/api/videos",
+  "/api/import/count/route": "/api/import/count",
+  "/api/import/events/route": "/api/import/events",
+  "/api/stats/route": "/api/stats",
+  "/api/import/route": "/api/import",
+  "/page": "/"
+}

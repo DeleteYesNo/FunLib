@@ -1,0 +1,37 @@
+# ── Personal library data (NEVER commit) ─────────────────────────────
+# data/ holds the SQLite media library (titles, local paths), folders.json
+# (media root paths) and settings.json (window/launch prefs). All machine /
+# person specific; the server recreates what it needs on first start.
+data/
+# Generated video thumbnails (~90 MB, personal library)
+public/thumbnails/
+
+# ── Local backups taken before risky edits ───────────────────────────
+backup_*/
+
+# ── Dependencies / build cache ───────────────────────────────────────
+node_modules/
+# NOTE: .next/ is NOT ignored — this is a distributed build with no .tsx
+# sources; the compiled Next.js app in .next/ is the only copy of the
+# media-library UI and is required to run.
+
+# ── One-off scratch scripts and dumps ────────────────────────────────
+tmp_check*.js
+vlist.json
+C*Users*Downloads*.json
+*.log
+
+# ── Editors / OS ─────────────────────────────────────────────────────
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ── Claude Code local settings (machine-specific permissions) ────────
+.claude/settings.local.json
+
+# ── Private notes live in the FunLib-notes repo, never here ──────────
+HANDOFF*.md
+notes/
+_*report*.md

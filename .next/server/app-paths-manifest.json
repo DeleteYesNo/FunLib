@@ -1,0 +1,14 @@
+{
+  "/_not-found/page": "app/_not-found/page.js",
+  "/api/import/clear/route": "app/api/import/clear/route.js",
+  "/api/import/[id]/route": "app/api/import/[id]/route.js",
+  "/api/import/queue/route": "app/api/import/queue/route.js",
+  "/api/videos/[id]/route": "app/api/videos/[id]/route.js",
+  "/api/videos/[id]/favorite/route": "app/api/videos/[id]/favorite/route.js",
+  "/api/videos/route": "app/api/videos/route.js",
+  "/api/import/count/route": "app/api/import/count/route.js",
+  "/api/import/events/route": "app/api/import/events/route.js",
+  "/api/stats/route": "app/api/stats/route.js",
+  "/api/import/route": "app/api/import/route.js",
+  "/page": "app/page.js"
+}

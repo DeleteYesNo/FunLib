@@ -1,0 +1,4042 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FunLib Player</title>
+<style>
+:root {
+  --bg: #0a0a0a;
+  --bg2: #141414;
+  --bg3: #1e1e1e;
+  --border: #2a2a2a;
+  --text: #e0e0e0;
+  --text2: #888;
+  --accent: #6366f1;
+  --accent2: #818cf8;
+  --green: #22c55e;
+  --red: #ef4444;
+  --orange: #f97316;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; overflow-x: hidden; }
+a { color: var(--accent2); text-decoration: none; }
+
+/* Header */
+.header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 16px; background: var(--bg2); border-bottom: 1px solid var(--border);
+}
+.header-left { display: flex; align-items: center; gap: 12px; }
+.header-left a { font-size: 14px; display: flex; align-items: center; gap: 4px; }
+.header-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.header-right { display: flex; align-items: center; gap: 8px; }
+
+/* Connection status badge */
+.conn-badge {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  background: var(--bg3); border: 1px solid var(--border); cursor: pointer;
+}
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+.conn-dot.connected { background: var(--green); }
+
+/* Video container */
+.video-wrap {
+  background: #000; display: flex; align-items: center; justify-content: center;
+  max-height: 60vh; position: relative;
+}
+.video-wrap video {
+  width: 100%; max-height: 60vh; display: block; outline: none;
+}
+
+/* Controls bar */
+.controls {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 16px; background: var(--bg2); border-bottom: 1px solid var(--border);
+}
+.btn {
+  background: none; border: 1px solid var(--border); color: var(--text);
+  border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px;
+  display: flex; align-items: center; gap: 4px; transition: background 0.15s;
+}
+.btn:hover { background: var(--bg3); }
+.btn.active { background: var(--accent); border-color: var(--accent); }
+.time-display { font-size: 13px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Seek bar */
+.seek-wrap { flex: 1; position: relative; height: 20px; display: flex; align-items: center; cursor: pointer; }
+.seek-track { width: 100%; height: 4px; background: var(--bg3); border-radius: 2px; position: relative; }
+.seek-fill { height: 100%; background: var(--accent); border-radius: 2px; width: 0; }
+.seek-thumb {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 14px; height: 14px; border-radius: 50%; background: var(--accent2);
+  left: 0; pointer-events: none;
+}
+
+/* Volume */
+.volume-wrap { display: flex; align-items: center; gap: 6px; }
+.volume-slider { width: 70px; height: 4px; -webkit-appearance: none; appearance: none; background: var(--bg3); border-radius: 2px; outline: none; cursor: pointer; }
+.volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--text); cursor: pointer; }
+
+/* Timeline canvas */
+.timeline-wrap {
+  position: relative; background: var(--bg2); border-bottom: 1px solid var(--border);
+  height: 100px; cursor: pointer;
+}
+.timeline-wrap canvas { width: 100%; height: 100%; display: block; }
+
+/* Bottom panels */
+.bottom-panels {
+  display: grid; grid-template-columns: 300px 1fr; gap: 0;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 768px) {
+  .bottom-panels { grid-template-columns: 1fr; }
+}
+
+/* Device panel */
+.device-panel {
+  padding: 12px 16px; background: var(--bg2); border-right: 1px solid var(--border);
+}
+.panel-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.5px; }
+.device-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.device-row .btn { flex: 1; justify-content: center; }
+.device-info { font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+.device-info span { color: var(--text); }
+
+/* Axis status */
+.axis-status { margin-top: 10px; }
+.axis-row-status {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12px;
+}
+.axis-label { width: 24px; font-weight: 600; color: var(--accent2); }
+.axis-bar-bg { flex: 1; height: 6px; background: var(--bg3); border-radius: 3px; position: relative; }
+.axis-bar-fill { height: 100%; border-radius: 3px; background: var(--accent); width: 50%; transition: width 0.05s; }
+.axis-val { width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text2); }
+
+/* Range controller panel */
+.range-panel { padding: 12px 16px; background: var(--bg); overflow-y: auto; max-height: 350px; }
+.range-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+
+.axis-control {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+}
+.axis-control-header {
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;
+}
+.axis-control-name { font-size: 13px; font-weight: 600; }
+.axis-control-toggle { display: flex; align-items: center; gap: 8px; }
+
+/* Dual range slider */
+.dual-range { position: relative; height: 24px; margin: 6px 0; }
+.dual-range input[type=range] {
+  position: absolute; width: 100%; height: 4px; top: 10px;
+  -webkit-appearance: none; appearance: none; background: transparent; pointer-events: none; outline: none;
+}
+.dual-range input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent2); cursor: pointer; pointer-events: all; position: relative; z-index: 2;
+}
+.dual-range-track {
+  position: absolute; top: 10px; height: 4px; background: var(--bg3); width: 100%; border-radius: 2px;
+}
+.dual-range-fill {
+  position: absolute; top: 10px; height: 4px; background: var(--accent); border-radius: 2px;
+}
+.range-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text2); }
+
+/* Small controls row */
+.axis-small-controls { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.small-slider-wrap { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text2); flex: 1; min-width: 100px; }
+.small-slider-wrap input[type=range] {
+  flex: 1; height: 3px; -webkit-appearance: none; appearance: none;
+  background: var(--bg3); border-radius: 2px; outline: none; cursor: pointer;
+}
+.small-slider-wrap input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text2); cursor: pointer;
+}
+.small-val { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Checkbox toggle */
+.toggle-label {
+  display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text2); cursor: pointer; user-select: none;
+}
+.toggle-label input { accent-color: var(--accent); }
+
+/* Global controls row */
+.global-controls {
+  display: flex; gap: 12px; align-items: center; margin-bottom: 10px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--border); flex-wrap: wrap;
+}
+
+/* Script load info */
+.script-info { font-size: 12px; color: var(--text2); padding: 4px 0; }
+.script-info .loaded { color: var(--green); }
+.script-info .missing { color: var(--text2); }
+
+/* Script-only visualization canvas */
+.video-wrap canvas.viz-canvas {
+  width: 100%; height: 100%; display: block;
+}
+.video-wrap.script-only {
+  min-height: 400px;
+}
+
+/* Centered player overlay (playback errors / autoplay prompt) */
+.player-overlay {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  max-width: 80%; padding: 14px 22px; z-index: 20;
+  background: rgba(20,20,20,0.92); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font-size: 14px; text-align: center; cursor: pointer;
+}
+
+/* Fullscreen */
+.video-wrap:fullscreen { max-height: 100vh; }
+.video-wrap:fullscreen video { max-height: 100vh; }
+
+/* Fill-window view (body.fullwindow): the page chrome is hidden and the video
+   or the script visualisation fills the whole browser window. Pure CSS, so it
+   needs no user gesture — the phone can switch it on, then make the window
+   fullscreen. Controls + exit button slide in while the mouse moves. */
+body.fullwindow { overflow: hidden; background: #000; }
+body.fullwindow:not(.show-ui) { cursor: none; }
+body.fullwindow .header, body.fullwindow .timeline-wrap, body.fullwindow .bottom-panels { display: none; }
+body.fullwindow .video-wrap { position: fixed; inset: 0; width: 100vw; height: 100vh; max-height: none; z-index: 5; }
+body.fullwindow .video-wrap video { width: 100%; height: 100%; max-height: none; object-fit: contain; }
+body.fullwindow .video-wrap.script-only { min-height: 0; }
+body.fullwindow .controls {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  background: rgba(10,10,10,0.88); border-bottom: none; border-top: 1px solid var(--border);
+  opacity: 0; transform: translateY(100%); transition: opacity .2s, transform .2s; pointer-events: none;
+}
+body.fullwindow.show-ui .controls { opacity: 1; transform: none; pointer-events: auto; }
+.fullwindow-exit { display: none; position: fixed; top: 12px; right: 12px; z-index: 11; background: rgba(10,10,10,0.88); opacity: 0; transition: opacity .2s; }
+body.fullwindow.show-ui .fullwindow-exit { display: flex; opacity: 1; }
+
+/* Queue sidebar */
+.queue-sidebar {
+  position: fixed; top: 0; right: -320px; width: 320px; height: 100vh;
+  background: var(--bg2); border-left: 1px solid var(--border);
+  z-index: 1000; transition: right 0.25s ease; overflow-y: auto;
+  display: flex; flex-direction: column;
+}
+.queue-sidebar.open { right: 0; }
+.queue-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.queue-header-title { font-size: 14px; font-weight: 600; }
+.queue-header-actions { display: flex; gap: 6px; }
+.queue-list { flex: 1; overflow-y: auto; padding: 8px; }
+.queue-item {
+  display: flex; align-items: center; gap: 10px; padding: 8px;
+  border-radius: 8px; cursor: pointer; transition: background 0.15s;
+  border: 1px solid transparent; margin-bottom: 4px;
+  /* ~6k rows: skip layout/paint for rows outside the scrollport so a single
+     row insert/remove does not re-lay out the whole column (58px = 40px
+     thumb + 2x8px padding + 2x1px border). */
+  content-visibility: auto; contain-intrinsic-size: auto 58px;
+}
+.queue-item:hover { background: var(--bg3); }
+.queue-item.active { border-color: var(--accent); background: rgba(99,102,241,0.1); }
+.queue-item-thumb {
+  width: 64px; height: 40px; border-radius: 4px; object-fit: cover;
+  background: var(--bg3); flex-shrink: 0;
+}
+.queue-item-info { flex: 1; min-width: 0; }
+.queue-item-title {
+  font-size: 12px; font-weight: 500; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.queue-item-index { font-size: 10px; color: var(--text2); }
+.queue-item-actions { display: flex; gap: 2px; flex-shrink: 0; }
+.queue-item-btn {
+  background: none; border: none; color: var(--text2); cursor: pointer;
+  font-size: 14px; padding: 2px 4px; border-radius: 4px; transition: color 0.15s;
+}
+.queue-item-btn:hover { color: var(--text); background: var(--bg3); }
+.queue-empty { text-align: center; color: var(--text2); font-size: 13px; padding: 40px 16px; }
+
+/* Queue toggle button */
+.queue-toggle {
+  background: none; border: 1px solid var(--border); color: var(--text);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px;
+  display: flex; align-items: center; gap: 4px; transition: background 0.15s;
+  position: relative;
+}
+.queue-toggle:hover { background: var(--bg3); }
+.queue-badge {
+  position: absolute; top: -6px; right: -6px;
+  min-width: 16px; height: 16px; border-radius: 8px;
+  background: var(--red); color: #fff; font-size: 9px; font-weight: 700;
+  display: none; align-items: center; justify-content: center; padding: 0 3px;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-left">
+    <a href="/">&#9664; Library</a>
+    <span class="header-title" id="videoTitle">FunLib Player</span>
+  </div>
+  <div class="header-right">
+    <button class="queue-toggle" id="queueToggle" title="Toggle queue sidebar">
+      &#9776; Queue
+      <span class="queue-badge" id="queueBadge">0</span>
+    </button>
+    <div class="conn-badge" id="connBadge" title="Click to connect/disconnect device">
+      <div class="conn-dot" id="connDot"></div>
+      <span id="connLabel">Disconnected</span>
+    </div>
+  </div>
+</div>
+
+<!-- Video -->
+<div class="video-wrap" id="videoWrap">
+  <video id="video" preload="auto" playsinline></video>
+</div>
+
+<!-- Controls -->
+<div class="controls">
+  <button class="btn" id="prevBtn" title="Previous (P)" style="display:none;">&#9198;</button>
+  <button class="btn" id="skipBackBtn" title="Rewind 5s (J)">&#9194;</button>
+  <button class="btn" id="playBtn" title="Play/Pause (Space)">&#9654;</button>
+  <button class="btn" id="skipFwdBtn" title="Forward 5s (L)">&#9193;</button>
+  <button class="btn" id="nextBtn" title="Next (N)" style="display:none;">&#9197;</button>
+  <span class="time-display"><span id="currentTime">0:00</span> / <span id="duration">0:00</span></span>
+  <div class="seek-wrap" id="seekWrap">
+    <div class="seek-track">
+      <div class="seek-fill" id="seekFill"></div>
+    </div>
+    <div class="seek-thumb" id="seekThumb"></div>
+  </div>
+  <div class="volume-wrap">
+    <span style="font-size:14px" id="volIcon">&#128266;</span>
+    <input type="range" class="volume-slider" id="volumeSlider" min="0" max="1" step="0.01" value="1">
+  </div>
+  <button class="btn" id="vizToggleBtn" title="Toggle visualization (V)">&#9636;</button>
+  <button class="btn" id="fsBtn" title="Fullscreen (F)">&#9974;</button>
+  <button class="btn" id="fillWindowBtn" title="Fill window with the player (W)">&#10530;</button>
+</div>
+<button class="btn fullwindow-exit" id="fullwindowExitBtn" title="Back to the normal layout (W / Esc)">&#10530; Exit fill mode</button>
+
+<!-- Timeline -->
+<div class="timeline-wrap" id="timelineWrap">
+  <canvas id="timelineCanvas"></canvas>
+</div>
+
+<!-- Bottom panels -->
+<div class="bottom-panels">
+  <!-- Device panel -->
+  <div class="device-panel">
+    <div class="panel-title">Device</div>
+    <div class="device-row">
+      <button class="btn" id="connectBtn">Connect</button>
+      <button class="btn" id="disconnectBtn" disabled>Disconnect</button>
+    </div>
+    <div class="device-info">Status: <span id="deviceStatus">Not connected</span></div>
+    <div class="device-info">Port: <span id="devicePort">-</span></div>
+    <div class="device-info">Protocol: <span>TCode 0.3</span></div>
+
+    <div class="axis-status" id="axisStatus">
+      <div class="panel-title" style="margin-top:10px">Live Axes</div>
+    </div>
+
+    <div style="margin-top:12px">
+      <div class="panel-title">Scripts Loaded</div>
+      <div class="script-info" id="scriptInfo">No scripts loaded</div>
+    </div>
+  </div>
+
+  <!-- Range controller panel -->
+  <div class="range-panel">
+    <div class="panel-title">Range Controller</div>
+    <div class="global-controls">
+      <div class="small-slider-wrap">
+        <span>Speed:</span>
+        <input type="range" id="globalSpeed" min="0.1" max="3.0" step="0.1" value="1.0">
+        <span class="small-val" id="globalSpeedVal">1.0x</span>
+      </div>
+      <div class="small-slider-wrap">
+        <span>Offset:</span>
+        <input type="range" id="globalOffset" min="-500" max="500" step="10" value="0">
+        <span class="small-val" id="globalOffsetVal">0ms</span>
+      </div>
+      <button class="btn" id="resetAllBtn" style="font-size:11px;padding:4px 8px">Reset All</button>
+    </div>
+    <div class="range-grid" id="rangeGrid"></div>
+  </div>
+</div>
+
+<!-- Queue sidebar -->
+<div class="queue-sidebar" id="queueSidebar">
+  <div class="queue-header">
+    <span class="queue-header-title">Queue</span>
+    <div class="queue-header-actions">
+      <button class="btn" id="clearQueueBtn" style="font-size:11px;padding:4px 8px">Clear</button>
+      <button class="btn" id="closeQueueBtn" style="font-size:11px;padding:4px 8px">Close</button>
+    </div>
+  </div>
+  <div class="queue-list" id="queueList">
+    <div class="queue-empty">Queue is empty</div>
+  </div>
+</div>
+
+<script>
+// ===== CONFIGURATION =====
+const AXES = [
+  { id: 'L0', name: 'Stroke', suffix: ['', '.stroke', '.L0'], color: '#6366f1' },
+  { id: 'L1', name: 'Surge', suffix: ['.surge', '.L1'], color: '#8b5cf6' },
+  { id: 'L2', name: 'Sway', suffix: ['.sway', '.L2'], color: '#a78bfa' },
+  { id: 'R0', name: 'Twist', suffix: ['.twist', '.R0'], color: '#f97316' },
+  { id: 'R1', name: 'Roll', suffix: ['.roll', '.R1'], color: '#22c55e' },
+  { id: 'R2', name: 'Pitch', suffix: ['.pitch', '.R2'], color: '#ef4444' },
+  { id: 'V0', name: 'Vibe', suffix: ['.vibe', '.vibration', '.vib', '.V0'], color: '#ec4899' },
+  { id: 'V1', name: 'Pump', suffix: ['.pump', '.lube', '.V1'], color: '#14b8a6' },
+];
+
+const DEFAULT_AXIS_SETTINGS = { min: 0, max: 100, invert: false, speed: 1.0, offset: 0 };
+const TCODE_UPDATE_MS = 33; // ~30Hz send rate — low enough for a Bluetooth SPP link, kept smooth by device-side interpolation
+const TCODE_MOVE_MS = 60;   // each update is sent as "L0<pos>I<ms>": glide to the target over ~this long. Letting the DEVICE interpolate between sparse points keeps motion smooth at a low send rate instead of flooding the (buffered, high-latency) Bluetooth link with bare positions at 100Hz
+const SERIAL_BAUD = 115200;
+
+// ===== STATE =====
+let videoEl, port, writer, reader;
+let funscripts = {}; // { L0: {actions: [...]}, R0: {actions: [...]} }
+let axisValues = {}; // Current computed values per axis { L0: 50, R0: 50, ... }
+// Synthesis toggles (Random multi-axis "borrow" + Blank-fill). Mirror the
+// media-library localStorage flags; re-read per item and live-toggleable from
+// the phone remote (which re-bakes the current item via rebakeSynthesis()).
+let borrowEnabled = true;
+let blankFillEnabled = false;
+let _origFunscripts = null;  // snapshot of the item's funscripts BEFORE synthesis
+let _synthPool = null;       // resolved borrow donor pool for the current item
+let _synthTargetMs = 0;      // fill/stitch target length for the current item
+let lastSentValues = {}; // For dirty-check
+const cachedBarEls = {}; // Cached DOM references for axis bars
+const cachedValEls = {}; // Cached DOM references for axis values
+let axisSettings = {}; // Per-axis range settings
+let globalSpeed = 1.0;
+let globalOffset = 0;
+let isConnected = false;
+let updateTimer = null;
+let isSeeking = false;
+let isShuffleMode = false;
+let playRampStart = 0; // timestamp when play started (for smooth ramp-in)
+const RAMP_DURATION = 1500; // ms to smoothly ramp from current position to funscript target
+const SEEK_SETTLE_MS = 600; // ms for the device to glide to the seek target (shorter than the play ramp-in)
+let rampFromValues = {}; // axis positions at moment play was pressed
+let timingSource = null; // will be videoEl or VirtualTimer
+let isScriptOnly = false;
+let vizMode = false; // user toggle: show visualization even with video
+let vizCanvas = null, vizCtx = null;
+let suppressPauseNeutral = false;
+let seekSettleState = {
+  active: false,
+  resumeAfter: false,
+  targetTime: 0,
+  startAt: 0,
+  duration: SEEK_SETTLE_MS,
+  startValues: {},
+  targetValues: {}
+};
+// Contract with remote-bridge.js: while true (track switch in progress, synthesis
+// not yet baked), getTimelineSnapshot ships a lightweight pending placeholder
+// instead of the stale/half-loaded funscripts. index.html owns the flag.
+// Counter-based so overlapping owners (playQueueItem + rebakeSynthesis, or a
+// stale run racing a new one) cannot clear each other's pending state early.
+window.erodeckSynthPending = false;
+let synthPendingCount = 0;
+function beginSynthPending() {
+  synthPendingCount++;
+  window.erodeckSynthPending = true;
+  let released = false;
+  // Idempotent release: safe to call both right after synthesis and again from
+  // a safety-net finally without double-decrementing.
+  return function releaseSynthPending() {
+    if (released) return;
+    released = true;
+    synthPendingCount = Math.max(0, synthPendingCount - 1);
+    if (synthPendingCount === 0) {
+      window.erodeckSynthPending = false;
+      if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+    }
+  };
+}
+
+// ===== VIRTUAL TIMER (for script-only playback) =====
+class VirtualTimer {
+  constructor(dur) {
+    this._duration = dur;
+    this._currentTime = 0;
+    this._paused = true;
+    this._lastTick = 0;
+    this._listeners = {};
+  }
+  get currentTime() { return this._currentTime; }
+  set currentTime(v) { this._currentTime = Math.max(0, Math.min(this._duration, v)); }
+  get duration() { return this._duration; }
+  set duration(v) { this._duration = v; }
+  get paused() { return this._paused; }
+  get ended() { return this._currentTime >= this._duration; }
+  play() {
+    if (!this._paused) return;
+    this._paused = false;
+    this._lastTick = performance.now();
+    this._emit('play');
+  }
+  pause() {
+    if (this._paused) return;
+    this._paused = true;
+    this._emit('pause');
+  }
+  advance() {
+    if (this._paused) return;
+    const now = performance.now();
+    const dt = (now - this._lastTick) / 1000;
+    this._lastTick = now;
+    this._currentTime += dt;
+    if (this._currentTime >= this._duration) {
+      this._currentTime = this._duration;
+      this._paused = true;
+      this._emit('ended');
+    }
+  }
+  addEventListener(ev, fn) {
+    if (!this._listeners[ev]) this._listeners[ev] = [];
+    this._listeners[ev].push(fn);
+  }
+  removeEventListener(ev, fn) {
+    if (this._listeners[ev]) this._listeners[ev] = this._listeners[ev].filter(f => f !== fn);
+  }
+  _emit(ev) {
+    (this._listeners[ev] || []).forEach(fn => fn());
+  }
+  // Stub properties for compatibility
+  get volume() { return 0; }
+  set volume(v) {}
+}
+
+// ===== INIT =====
+document.addEventListener('DOMContentLoaded', init);
+
+function init() {
+  videoEl = document.getElementById('video');
+  timingSource = videoEl; // default; may be replaced by VirtualTimer for script-only
+  loadSettings();
+  applyInitialViewMode();
+  setupVideoPlayer();
+  setupControls();
+  setupTimeline();
+  setupDevicePanel();
+  buildRangeControls();
+  setupQueue();
+  loadFromParams();
+  autoConnectDevice();
+}
+
+// ===== LOAD FROM URL PARAMS =====
+async function loadFromParams() {
+  const params = new URLSearchParams(location.search);
+  // Skip if queue mode (queue handles loading)
+  if (params.get('queue') === '1') return;
+  const videoId = params.get('id');
+  const videoUrl = params.get('video');
+
+  if (videoId) {
+    // Load from API
+    try {
+      const resp = await fetch('/api/videos/' + encodeURIComponent(videoId) + '/detail');
+      if (!resp.ok) throw new Error('Video not found');
+      const data = await resp.json();
+      document.getElementById('videoTitle').textContent = data.threadName || 'FunLib Player';
+
+      // Get video URL
+      const vLinks = data.videoLinks || {};
+      const vUrl = vLinks.Local || Object.values(vLinks)[0];
+
+      // Check if this is a script-only entry
+      const fLinks = data.funscriptLinks || {};
+      if (!vUrl && Object.keys(fLinks).length > 0) {
+        // Script-only mode
+        isScriptOnly = true;
+        await loadFunscriptsFromLinks(fLinks, null);
+
+        // Compute duration from loaded funscripts
+        let maxDur = 0;
+        for (const axis of AXES) {
+          const fs = funscripts[axis.id];
+          if (fs && fs.actions && fs.actions.length > 0) {
+            const last = fs.actions[fs.actions.length - 1].at / 1000;
+            if (last > maxDur) maxDur = last;
+          }
+        }
+        if (maxDur <= 0) maxDur = 60;
+
+        // Create VirtualTimer
+        const vt = new VirtualTimer(maxDur);
+        timingSource = vt;
+
+        // Wire events same as video
+        vt.addEventListener('play', () => {
+          document.getElementById('playBtn').innerHTML = '&#9646;&#9646;';
+          playRampStart = performance.now();
+          rampFromValues = {};
+          for (const axis of AXES) {
+            if (funscripts[axis.id]) {
+              rampFromValues[axis.id] = axisValues[axis.id] !== undefined ? axisValues[axis.id] : 0.5;
+            }
+          }
+          startUpdateLoop();
+        });
+        vt.addEventListener('pause', () => {
+          handlePlaybackPause();
+        });
+        vt.addEventListener('ended', () => {
+          document.getElementById('playBtn').innerHTML = '&#9654;';
+          if (isConnected) sendNeutral();
+          if (isQueueMode && currentQueueIndex >= 0) {
+            if (currentQueueIndex < queue.length - 1) {
+              playQueueItem(currentQueueIndex + 1);
+            }
+          }
+        });
+
+        // Hide video, show visualization canvas
+        videoEl.style.display = 'none';
+        const wrap = document.getElementById('videoWrap');
+        wrap.classList.add('script-only');
+        vizCanvas = document.createElement('canvas');
+        vizCanvas.className = 'viz-canvas';
+        wrap.appendChild(vizCanvas);
+        vizCtx = vizCanvas.getContext('2d');
+        function resizeViz() {
+          const rect = wrap.getBoundingClientRect();
+          vizCanvas.width = rect.width * window.devicePixelRatio;
+          vizCanvas.height = rect.height * window.devicePixelRatio;
+          vizCtx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+        }
+        resizeViz();
+        window.addEventListener('resize', resizeViz);
+
+        // Hide volume controls and viz toggle (always viz in script-only)
+        document.querySelector('.volume-wrap').style.display = 'none';
+        document.getElementById('vizToggleBtn').style.display = 'none';
+
+        // Update duration display
+        document.getElementById('duration').textContent = formatTime(maxDur);
+
+        // Draw initial timeline
+        drawTimeline();
+        return;
+      }
+
+      if (vUrl) {
+        videoEl.src = vUrl;
+      }
+
+      // Load funscripts
+      await loadFunscriptsFromLinks(fLinks, vUrl);
+    } catch (e) {
+      console.error('Failed to load video by ID:', e);
+    }
+  } else if (videoUrl) {
+    videoEl.src = videoUrl;
+    // Try to load script from param or auto-detect
+    const scriptUrl = params.get('script');
+    if (scriptUrl) {
+      await loadSingleFunscript(scriptUrl, 'L0');
+    }
+    // Try to auto-detect multi-axis scripts
+    await autoDetectScripts(videoUrl);
+  }
+}
+
+async function loadFunscriptsFromLinks(fLinks, videoUrl) {
+  for (const [label, url] of Object.entries(fLinks)) {
+    // Determine axis: try label mapping first, then filename detection, then Default fallback
+    const axis = labelToAxisId(label) || detectAxisFromFilename(url) || (label === 'Default' ? 'L0' : null);
+    if (axis) {
+      await loadSingleFunscript(url, axis);
+    }
+  }
+  // Also try auto-detect for multi-axis
+  if (videoUrl) {
+    await autoDetectScripts(videoUrl);
+  }
+  updateScriptInfo();
+  drawTimeline();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+}
+
+async function autoDetectScripts(videoUrl) {
+  // From video URL, try to find axis-specific funscripts
+  const base = videoUrl.replace(/\.[^.]+$/, '');
+  for (const axis of AXES) {
+    if (funscripts[axis.id]) continue; // Already loaded
+    for (const suffix of axis.suffix) {
+      if (suffix === '') continue; // Default already handled
+      const scriptUrl = base + suffix + '.funscript';
+      try {
+        const resp = await fetch(scriptUrl, { method: 'HEAD' });
+        if (resp.ok) {
+          await loadSingleFunscript(scriptUrl, axis.id);
+          break;
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+  updateScriptInfo();
+  drawTimeline();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+}
+
+function detectAxisFromFilename(filename) {
+  const lower = filename.toLowerCase();
+  for (const axis of AXES) {
+    for (const suffix of axis.suffix) {
+      if (suffix && lower.includes(suffix.toLowerCase() + '.funscript')) {
+        return axis.id;
+      }
+    }
+  }
+  return null;
+}
+
+// Map server-side funscriptLinks labels (Surge, Twist, etc.) to axis IDs
+function labelToAxisId(label) {
+  const map = {
+    'Default': 'L0', 'Stroke': 'L0',
+    'Surge': 'L1', 'Sway': 'L2', 'Suck': 'L3',
+    'Twist': 'R0', 'Roll': 'R1', 'Pitch': 'R2',
+    'Vibe': 'V0', 'Pump': 'V1', 'Valve': 'V2',
+    'A0': 'A0', 'A1': 'A1', 'A2': 'A2',
+  };
+  return map[label] || null;
+}
+
+// Map SFMA channel names to TCode axis IDs
+const CHANNEL_TO_AXIS = {
+  stroke: 'L0', surge: 'L1', sway: 'L2', suck: 'L3',
+  twist: 'R0', roll: 'R1', pitch: 'R2',
+  vib: 'V0', lube: 'V1', suckmanual: 'A0',
+};
+
+async function loadSingleFunscript(url, axisId) {
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.actions && data.actions.length > 0) {
+      // Sort by time
+      data.actions.sort((a, b) => a.at - b.at);
+      funscripts[axisId] = data;
+      console.log(`Loaded ${axisId}: ${data.actions.length} actions from ${url}`);
+    }
+
+    // --- MFP merged format: "axes" is an array of { id, actions } ---
+    if (Array.isArray(data.axes)) {
+      for (const ax of data.axes) {
+        if (!ax.id || !ax.actions || ax.actions.length === 0) continue;
+        const aid = ax.id.toUpperCase();
+        if (funscripts[aid]) continue; // Don't overwrite already-loaded axis
+        ax.actions.sort((a, b) => a.at - b.at);
+        funscripts[aid] = { actions: ax.actions };
+        console.log(`Loaded ${aid} (merged/MFP): ${ax.actions.length} actions from ${url}`);
+      }
+    }
+
+    // --- SFMA merged format: "channels" is an object { name: { actions } } ---
+    if (data.channels && typeof data.channels === 'object' && !Array.isArray(data.channels)) {
+      for (const [chName, chData] of Object.entries(data.channels)) {
+        if (!chData || !chData.actions || chData.actions.length === 0) continue;
+        const aid = CHANNEL_TO_AXIS[chName.toLowerCase()] || chName.toUpperCase();
+        if (funscripts[aid]) continue; // Don't overwrite
+        chData.actions.sort((a, b) => a.at - b.at);
+        funscripts[aid] = { actions: chData.actions };
+        console.log(`Loaded ${aid} (merged/SFMA): ${chData.actions.length} actions from ${url}`);
+      }
+    }
+  } catch (e) {
+    console.warn(`Failed to load funscript ${url}:`, e);
+  }
+}
+
+// ===== RANDOM MULTI-AXIS ("borrow") =====
+// A single-axis (L0-only) queue item can carry item.borrowPool: an array of
+// ============================================================================
+// RANDOM MULTI-AXIS — "L0-clocked style synthesis"
+// ----------------------------------------------------------------------------
+// donor funscriptLinks (each { label: url }) are chosen from real multi-axis
+// works at queue-build time (inject.js). Instead of pasting a donor's raw axis
+// motion at its OWN tempo (which feels out of sync with this video), we:
+//   1. measure the target video's L0 stroke as a CLOCK — its instantaneous
+//      phase + frequency, locked to the real strokes;
+//   2. distil each random donor into a tiny "style fingerprint" per axis
+//      (frequency ratio vs the donor's own stroke, phase offset, amplitude,
+//      centre) — this is what carries each author's flavour;
+//   3. SYNTHESISE each secondary axis on top of the L0 clock: it oscillates at
+//      L0's local frequency × the donor's ratio, so when L0 strokes fast the
+//      axis moves fast and vice-versa. An absolute tempo cap drops an axis to a
+//      sub-harmonic when L0 is frantic (matches what real scripts do). During
+//      L0 idle gaps the borrowed axes go still (BORROW_IDLE_AMP=0) — multi-axis
+//      only adds motion where the original L0 actually strokes. The idle blanks
+//      are filled by the separate Blank-fill feature instead.
+// Empirically grounded in this library's own scripts + the Ayva TempestStroke
+// model (single fundamental frequency differentiated by phase/range per axis).
+const BORROW_GAP_THRESHOLD = 1500;  // ms of L0 idle -> ambient (slow) oscillation
+const BORROW_PHRASE_MIN = 12000;    // ms; donor-style is re-rolled every phrase
+const BORROW_PHRASE_MAX = 30000;    // ms
+const BORROW_FREQ_CAP_BPM = 110;    // secondary absolute tempo ceiling -> sub-harmonic
+const BORROW_IDLE_BPM = 24;         // clock tempo while L0 is idle
+const BORROW_IDLE_AMP = 0;          // amplitude scale while L0 is idle (0 = borrowed axes
+                                    // stay still when L0 isn't stroking; the L0-idle blanks
+                                    // are instead handled by the separate Blank-fill feature)
+const BORROW_MIN_AXIS_RANGE = 6;    // donor axis flatter than this = not driven
+const BORROW_SAMPLE_PER_CYCLE = 14; // synthesized points per oscillation cycle
+const BORROW_PROM = 6;              // pos-unit prominence for stroke/peak detection
+// --- gentleness / device-safety controls (tune these if it feels too much) ---
+const BORROW_INTENSITY = 0.6;       // global amplitude scale (0..1) — lower = gentler
+const BORROW_MAX_ACTIVE_AXES = 2;   // how many secondary axes move at once per phrase
+const BORROW_MAX_AXIS_VEL = 150;    // peak axis speed cap (pos-units/sec) — anti-strain/slip
+// per-axis amplitude ceiling (± from centre, 0-100 units). Tilt/rotate axes stay
+// subtle; real scripts rarely swing these far continuously.
+const BORROW_AMP_CAP = { L1: 16, L2: 16, R0: 20, R1: 20, R2: 20, V0: 35, V1: 35 };
+const donorFileCache = {};          // url -> parsed JSON | null (per session)
+const AXIS_ID_SET = new Set(AXES.map(a => a.id));
+
+// Fetch one donor's funscriptLinks and return its drivable non-L0 axes.
+async function fetchDonorAxes(fLinks) {
+  const axesMap = {}; // axisId -> sorted actions[]
+  for (const [label, url] of Object.entries(fLinks || {})) {
+    let data = donorFileCache[url];
+    if (data === undefined) {
+      try { const resp = await fetch(url); data = resp.ok ? await resp.json() : null; }
+      catch (e) { data = null; }
+      donorFileCache[url] = data;
+    }
+    if (!data) continue;
+    const primary = labelToAxisId(label) || detectAxisFromFilename(url) || (label === 'Default' ? 'L0' : null);
+    if (primary && data.actions && data.actions.length > 0 && !axesMap[primary]) {
+      axesMap[primary] = data.actions.slice().sort((a, b) => a.at - b.at);
+    }
+    // MFP merged: axes[]
+    if (Array.isArray(data.axes)) {
+      for (const ax of data.axes) {
+        if (!ax.id || !ax.actions || !ax.actions.length) continue;
+        const aid = ax.id.toUpperCase();
+        if (!axesMap[aid]) axesMap[aid] = ax.actions.slice().sort((a, b) => a.at - b.at);
+      }
+    }
+    // SFMA merged: channels{}
+    if (data.channels && typeof data.channels === 'object' && !Array.isArray(data.channels)) {
+      for (const [chName, chData] of Object.entries(data.channels)) {
+        if (!chData || !chData.actions || !chData.actions.length) continue;
+        const aid = CHANNEL_TO_AXIS[chName.toLowerCase()] || chName.toUpperCase();
+        if (!axesMap[aid]) axesMap[aid] = chData.actions.slice().sort((a, b) => a.at - b.at);
+      }
+    }
+  }
+  // Keep the donor's own L0 only as a tempo/phase REFERENCE (never as a borrowed
+  // axis) so we can measure each secondary axis's frequency ratio + phase
+  // relative to that author's stroke.
+  const donorL0 = axesMap['L0'] || null;
+  delete axesMap['L0'];
+  let duration = 0;
+  for (const aid of Object.keys(axesMap)) {
+    if (!AXIS_ID_SET.has(aid)) { delete axesMap[aid]; continue; } // only drivable axes
+    const a = axesMap[aid];
+    if (a.length) duration = Math.max(duration, a[a.length - 1].at);
+  }
+  const l0Period = donorL0 ? strokePeriodMs(donorL0, BORROW_PROM) : 0;
+  return { axes: axesMap, duration, l0: donorL0, l0Period };
+}
+
+// Carve [0, totalMs] into random windows; each phrase re-rolls which donor's
+// style drives the secondary axes, so the borrowed flavour evolves over a long
+// video. (L0 idle is handled by the phase clock, not here.)
+function computeStylePhrases(totalMs) {
+  const out = [];
+  let cur = 0;
+  while (cur < totalMs - 1) {
+    const win = BORROW_PHRASE_MIN + Math.random() * (BORROW_PHRASE_MAX - BORROW_PHRASE_MIN);
+    const end = Math.min(totalMs, cur + win);
+    out.push([cur, end]);
+    cur = end;
+  }
+  if (out.length === 0) out.push([0, totalMs]);
+  return out;
+}
+
+// ---- stroke/peak analysis helpers -----------------------------------------
+// Times of local maxima (peaks) in a pos stream, ignoring wiggles below `prom`.
+function maximaTimes(actions, prom) {
+  const out = [];
+  if (!actions || actions.length < 3) return out;
+  let lastEx = actions[0], dir = 0;
+  for (let i = 1; i < actions.length; i++) {
+    const d = actions[i].pos - actions[i - 1].pos;
+    const nd = d > 0 ? 1 : d < 0 ? -1 : dir;
+    if (dir > 0 && nd < 0) { // was rising, now falling -> peak at i-1
+      const c = actions[i - 1];
+      if (Math.abs(c.pos - lastEx.pos) >= prom) { out.push(c.at); lastEx = c; }
+    } else if (dir < 0 && nd > 0) {
+      lastEx = actions[i - 1]; // valley; track for prominence
+    }
+    if (nd !== 0) dir = nd;
+  }
+  return out;
+}
+function medianOf(arr) {
+  if (!arr.length) return 0;
+  const s = arr.slice().sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+// Median peak-to-peak period (ms) = one stroke cycle.
+function strokePeriodMs(actions, prom) {
+  const mx = maximaTimes(actions, prom);
+  const iv = [];
+  for (let i = 1; i < mx.length; i++) iv.push(mx[i] - mx[i - 1]);
+  return medianOf(iv);
+}
+// Step-interpolated sample of an actions[] at time t (ms).
+function sampleActionsAt(a, t) {
+  if (!a || !a.length) return 50;
+  if (t <= a[0].at) return a[0].pos;
+  if (t >= a[a.length - 1].at) return a[a.length - 1].pos;
+  let lo = 0, hi = a.length - 1;
+  while (lo < hi - 1) { const m = (lo + hi) >> 1; if (a[m].at <= t) lo = m; else hi = m; }
+  const x = a[lo], y = a[hi];
+  const f = (t - x.at) / (y.at - x.at);
+  return x.pos + (y.pos - x.pos) * f;
+}
+// Phase offset (radians) of `ax` relative to `ref`, found by max cross-corr
+// within ±half a period. Returns 0 if not measurable.
+function phaseOffsetRad(ref, ax, periodMs) {
+  if (!ref || !ref.length || !periodMs) return 0;
+  const dt = Math.max(20, periodMs / 16);
+  const t0 = Math.max(ref[0].at, ax[0].at), t1 = Math.min(ref[ref.length - 1].at, ax[ax.length - 1].at);
+  if (t1 - t0 < periodMs * 2) return 0;
+  const R = [], A = [];
+  for (let t = t0; t <= t1; t += dt) { R.push(sampleActionsAt(ref, t)); A.push(sampleActionsAt(ax, t)); }
+  const dm = (arr) => { const m = arr.reduce((s, v) => s + v, 0) / arr.length; return arr.map(v => v - m); };
+  const Rn = dm(R), An = dm(A);
+  const maxLag = Math.max(1, Math.round((periodMs / 2) / dt));
+  let best = -Infinity, bestLag = 0;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    let s = 0, c = 0;
+    for (let i = 0; i < Rn.length; i++) { const j = i + lag; if (j < 0 || j >= An.length) continue; s += Rn[i] * An[j]; c++; }
+    if (c && s / c > best) { best = s / c; bestLag = lag; }
+  }
+  return -(bestLag * dt / periodMs) * 2 * Math.PI; // lag>0 means ax lags ref
+}
+
+// The queue stores donor funscriptLinks once in a shared table; each item only
+// keeps integer indices (item.borrowRefs) into it to stay within localStorage.
+let _borrowDonorTable = null;
+let _borrowDonorTableLoaded = false;
+function getBorrowDonorTable() {
+  if (!_borrowDonorTableLoaded) {
+    _borrowDonorTableLoaded = true;
+    try {
+      const t = JSON.parse(localStorage.getItem('erodeck_borrow_donors') || 'null');
+      _borrowDonorTable = Array.isArray(t) ? t : null;
+    } catch (e) { _borrowDonorTable = null; }
+  }
+  return _borrowDonorTable;
+}
+function resolveBorrowPool(item) {
+  if (!item) return null;
+  if (Array.isArray(item.borrowPool) && item.borrowPool.length) return item.borrowPool; // legacy inline
+  if (Array.isArray(item.borrowRefs) && item.borrowRefs.length) {
+    const table = getBorrowDonorTable();
+    if (!table) return null;
+    const pool = [];
+    for (const idx of item.borrowRefs) {
+      if (idx >= 0 && idx < table.length && table[idx]) pool.push(table[idx]);
+    }
+    return pool.length ? pool : null;
+  }
+  return null;
+}
+
+// Fallback style library (used only when a donor has no analysable axes).
+// Derived from Ayva TempestStroke built-ins (from/to/phase scaled to 0-100):
+// every axis shares the stroke's fundamental frequency (ratio 1), the orbital
+// feel comes from per-axis phase offsets (radians) + ranges. amp may be
+// negative (= inverted). L1 Surge, L2 Sway, R0 Twist, R1 Roll, R2 Pitch.
+const BORROW_PRESETS = [
+  { // orbit-grind
+    L1: { ratio: 1, phaseRad: 0, center: 30, amp: 30 },
+    L2: { ratio: 1, phaseRad: 1, center: 50, amp: 30 },
+    R1: { ratio: 1, phaseRad: 1, center: 50, amp: 40 },
+    R2: { ratio: 1, phaseRad: 0, center: 50, amp: -40 }
+  },
+  { // vortex-tease
+    L1: { ratio: 1, phaseRad: 0, center: 50, amp: -10 },
+    L2: { ratio: 1, phaseRad: 1, center: 50, amp: 10 },
+    R1: { ratio: 1, phaseRad: 1, center: 50, amp: -40 },
+    R2: { ratio: 1, phaseRad: 0, center: 50, amp: -40 }
+  },
+  { // swirl-tease
+    L1: { ratio: 1, phaseRad: 0, center: 65, amp: -35 },
+    L2: { ratio: 1, phaseRad: 1, center: 50, amp: -50 },
+    R1: { ratio: 1, phaseRad: 1, center: 50, amp: -40 },
+    R2: { ratio: 1, phaseRad: 0, center: 70, amp: 30 }
+  },
+  { // grind-circular
+    L1: { ratio: 1, phaseRad: 0, center: 50, amp: -20 },
+    L2: { ratio: 1, phaseRad: 1, center: 50, amp: 20 },
+    R1: { ratio: 1, phaseRad: 1, center: 50, amp: 20 },
+    R2: { ratio: 1, phaseRad: 0, center: 50, amp: 20 }
+  }
+];
+
+// Local L0 stroke amplitude (0..1) inside [t0,t1] — lets secondary motion scale
+// down during gentle/shallow stretches instead of always swinging full range.
+function l0AmpIn(acts, t0, t1) {
+  let mn = Infinity, mx = -Infinity;
+  for (const a of acts) { if (a.at < t0) continue; if (a.at > t1) break; if (a.pos < mn) mn = a.pos; if (a.pos > mx) mx = a.pos; }
+  return mx >= mn ? Math.min(1, (mx - mn) / 100) : 0.5;
+}
+
+// Build a phase CLOCK from the target video's L0: phase advances 2π per real
+// stroke (locked to actual peaks), so any axis driven off this phase tracks the
+// stroke tempo. Idle gaps free-wheel slowly (BORROW_IDLE_BPM) and are flagged so
+// callers can drop amplitude. Also exposes local stroke frequency (Hz).
+function buildL0Clock(l0Actions, totalMs) {
+  const maxes = maximaTimes(l0Actions, BORROW_PROM);
+  const idlePeriod = 60000 / BORROW_IDLE_BPM;
+  const nodes = [];
+  let firstPer = 600, lastPer = 600;
+  if (maxes.length >= 2) {
+    firstPer = maxes[1] - maxes[0];
+    lastPer = maxes[maxes.length - 1] - maxes[maxes.length - 2];
+    let ph = 0;
+    nodes.push({ t: maxes[0], phase: 0, idle: false });
+    for (let i = 1; i < maxes.length; i++) {
+      const gap = maxes[i] - maxes[i - 1];
+      if (gap >= BORROW_GAP_THRESHOLD) { ph += (gap / idlePeriod) * 2 * Math.PI; nodes.push({ t: maxes[i], phase: ph, idle: true }); }
+      else { ph += 2 * Math.PI; nodes.push({ t: maxes[i], phase: ph, idle: false }); }
+    }
+  }
+  function at(t) {
+    if (nodes.length < 2) return { phase: (t / 600) * 2 * Math.PI, idle: false };
+    if (t <= nodes[0].t) return { phase: nodes[0].phase + (t - nodes[0].t) / firstPer * 2 * Math.PI, idle: false };
+    const last = nodes[nodes.length - 1];
+    if (t >= last.t) return { phase: last.phase + (t - last.t) / lastPer * 2 * Math.PI, idle: false };
+    let lo = 0, hi = nodes.length - 1;
+    while (lo < hi - 1) { const m = (lo + hi) >> 1; if (nodes[m].t <= t) lo = m; else hi = m; }
+    const a = nodes[lo], b = nodes[hi], f = (t - a.t) / (b.t - a.t);
+    return { phase: a.phase + (b.phase - a.phase) * f, idle: b.idle };
+  }
+  function freqIn(t0, t1) {
+    if (t1 <= t0) return 0;
+    let c = 0;
+    for (let i = 0; i < maxes.length; i++) { if (maxes[i] >= t0 && maxes[i] <= t1) c++; }
+    return c / ((t1 - t0) / 1000);
+  }
+  const globalFreq = maxes.length >= 2 ? (maxes.length - 1) / ((maxes[maxes.length - 1] - maxes[0]) / 1000) : 0;
+  return { at, freqIn, globalFreq };
+}
+
+// Distil a fetched donor into a per-axis style fingerprint: frequency ratio vs
+// the donor's own stroke, phase offset, amplitude + centre. Cached on the donor.
+function analyzeDonorStyle(donor) {
+  if (donor._style !== undefined) return donor._style;
+  const style = {};
+  const l0p = donor.l0Period || 0;
+  for (const aid of Object.keys(donor.axes)) {
+    const acts = donor.axes[aid];
+    let mn = Infinity, mx = -Infinity, sum = 0;
+    for (const a of acts) { if (a.pos < mn) mn = a.pos; if (a.pos > mx) mx = a.pos; sum += a.pos; }
+    const range = mx - mn;
+    if (range < BORROW_MIN_AXIS_RANGE) continue; // donor didn't really drive this axis
+    const axisP = strokePeriodMs(acts, BORROW_PROM);
+    let ratio = (l0p && axisP) ? l0p / axisP : (axisP ? 1 : 0.5);
+    ratio = Math.max(0.1, Math.min(3, ratio));
+    const phaseRad = donor.l0 ? phaseOffsetRad(donor.l0, acts, l0p || axisP || 600) : 0;
+    style[aid] = { ratio, phaseRad, center: sum / acts.length, amp: range / 2 };
+  }
+  donor._style = Object.keys(style).length ? style : null;
+  return donor._style;
+}
+
+// Synthesise borrowed secondary axes on top of the target L0 clock. Each phrase
+// re-rolls a donor's style; axis phase is integrated continuously and the
+// centre/amplitude/phase are eased between phrases (TAU) so seams glide.
+async function applyBorrowedMultiAxis(borrowPool, targetMs) {
+  if (!Array.isArray(borrowPool) || borrowPool.length === 0) return;
+  if (!targetMs || targetMs <= 0) return;
+  let donors = await Promise.all(borrowPool.map(fetchDonorAxes));
+  donors = donors.filter(d => d && Object.keys(d.axes).length > 0);
+
+  const l0 = funscripts['L0'];
+  const l0Actions = (l0 && l0.actions) ? l0.actions : [];
+  const clock = buildL0Clock(l0Actions, targetMs);
+  const phrases = computeStylePhrases(targetMs);
+  const capHz = BORROW_FREQ_CAP_BPM / 60;
+
+  // Pick a style per phrase (donor-derived first, preset fallback), then keep
+  // only a small random SUBSET of its axes active that phrase. Driving all axes
+  // at once is what overwhelmed the device; different phrases now emphasise
+  // different axes, which also reads as more deliberate / script-like.
+  const phraseStyles = phrases.map(() => {
+    let st = null;
+    if (donors.length) st = analyzeDonorStyle(donors[Math.floor(Math.random() * donors.length)]);
+    st = st || BORROW_PRESETS[Math.floor(Math.random() * BORROW_PRESETS.length)];
+    const aids = Object.keys(st).filter(a => !funscripts[a]);
+    shuffleArray(aids);
+    const sub = {};
+    for (const a of aids.slice(0, BORROW_MAX_ACTIVE_AXES)) sub[a] = st[a];
+    return sub;
+  });
+
+  const axisSet = new Set();
+  for (const st of phraseStyles) for (const aid of Object.keys(st)) axisSet.add(aid);
+  if (!axisSet.size) { console.log('[FunLib] borrow: no borrowable axes'); return; }
+
+  const globalFreq = clock.globalFreq || 1;
+  const baseFreq = Math.min(capHz, Math.max(globalFreq, 0.4));
+  const spacing = Math.max(40, Math.min(200, (1000 / baseFreq) / BORROW_SAMPLE_PER_CYCLE));
+  const TAU = 400; // ms ease for style transitions
+  const k = 1 - Math.exp(-spacing / TAU);
+
+  // Per-phrase, per-axis target {ratio, amp} through the full safety chain:
+  //   sub-harmonic freq cap -> per-axis amplitude ceiling -> global intensity
+  //   -> scale by local L0 amplitude -> peak-velocity cap (anti-strain/slip).
+  const phraseInfo = phrases.map((ph, i) => {
+    const fLoc = clock.freqIn(ph[0], ph[1]) || globalFreq;
+    const l0amp = l0AmpIn(l0Actions, ph[0], ph[1]); // 0..1
+    const info = {};
+    for (const aid of Object.keys(phraseStyles[i])) {
+      const sty = phraseStyles[i][aid];
+      let r = sty.ratio;
+      while (fLoc * r > capHz && r > 0.06) r /= 2;
+      const effFreq = Math.max(fLoc * r, 0.05);
+      let amp = Math.min(Math.abs(sty.amp), BORROW_AMP_CAP[aid] || 20);
+      amp *= BORROW_INTENSITY * (0.4 + 0.6 * l0amp);
+      const peakVel = amp * 2 * Math.PI * effFreq; // pos-units/sec
+      if (peakVel > BORROW_MAX_AXIS_VEL) amp *= BORROW_MAX_AXIS_VEL / peakVel;
+      info[aid] = { ratio: r, amp: sty.amp < 0 ? -amp : amp };
+    }
+    return info;
+  });
+
+  const out = {};
+  for (const aid of axisSet) {
+    const arr = [];
+    let runPhase = 0, prevPhase = null;
+    let cC = null, cA = null, cR = null, cPh = null; // smoothed centre/amp/ratio/phaseOffset
+    let pi = 0;
+    for (let t = 0; t <= targetMs; t += spacing) {
+      while (pi < phrases.length - 1 && t >= phrases[pi][1]) pi++;
+      const st = phraseStyles[pi][aid];
+      const inf = st ? phraseInfo[pi][aid] : null;
+      const tgtC = st ? st.center : 50;        // rest at neutral when this axis is idle
+      const tgtA = inf ? inf.amp : 0;          // axis idle this phrase -> amplitude fades to 0
+      const tgtR = inf ? inf.ratio : (cR != null ? cR : 0.5);
+      const tgtPh = st ? st.phaseRad : (cPh != null ? cPh : 0);
+      if (cC === null) { cC = tgtC; cA = tgtA; cR = tgtR; cPh = tgtPh; }
+      else { cC += (tgtC - cC) * k; cA += (tgtA - cA) * k; cR += (tgtR - cR) * k; cPh += (tgtPh - cPh) * k; }
+      const ph = clock.at(t);
+      if (prevPhase === null) prevPhase = ph.phase;
+      runPhase += (ph.phase - prevPhase) * cR; // integrate at smoothed (capped) ratio
+      prevPhase = ph.phase;
+      const ampScale = ph.idle ? BORROW_IDLE_AMP : 1;
+      let pos = cC + cA * ampScale * Math.cos(runPhase + cPh);
+      pos = Math.max(0, Math.min(100, pos));
+      arr.push({ at: Math.round(t), pos: Math.round(pos * 10) / 10 });
+    }
+    out[aid] = arr;
+  }
+
+  let added = 0;
+  for (const aid of Object.keys(out)) {
+    if (funscripts[aid]) continue;
+    const arr = out[aid];
+    if (arr.length < 2) continue;
+    funscripts[aid] = { actions: arr, _borrowed: true };
+    added++;
+  }
+  console.log('[FunLib] borrow(L0-clock): added ' + added + ' axes, ' + phrases.length +
+    ' phrases, ' + donors.length + ' donors, spacing ' + Math.round(spacing) + 'ms, L0~' +
+    (globalFreq * 60).toFixed(0) + 'bpm');
+}
+
+// ============================================================================
+// BLANK FILL — motif generator for L0-idle gaps
+// ----------------------------------------------------------------------------
+// Independent of borrow. Borrow adds secondary axes WHERE the original L0
+// strokes; blank-fill adds motion WHERE L0 is idle (the two never overlap in
+// time). Each idle gap is sequenced into short "motif" phrases (~6-12s each, a
+// segment, not jittered fragments) drawn from a small repertoire. L0 is always a
+// SMOOTH, optionally asymmetric wave: every turn is half-cosine eased so velocity
+// goes to zero at the peaks/troughs — never a sawtooth. Each motif pairs L0 with
+// a rotational partner: R0 twist (irregular), R1+R2 grind circle, or R2 pitch
+// locked 1:1 to L0 (top tilts forward / bottom presses back).
+const FILL_GAP_THRESHOLD = 1500;    // ms of L0 idle before a gap is filled
+const FILL_EDGE_MARGIN = 280;       // ms kept clear at each side of a gap (glide in/out of real strokes)
+const FILL_SPACING = 35;            // ms between generated points (dense => smooth wave on the timeline)
+const FILL_PHRASE_MIN = 6000;       // a motif holds for a whole segment, not jittered bits
+const FILL_PHRASE_MAX = 12000;
+const FILL_CENTER = 50;
+const FILL_RANGE = { med: { lo: 30, hi: 70 }, long: { lo: 8, hi: 95 }, short: { lo: 40, hi: 64 } }; // L0 travel bounds; hi = deep
+const FILL_PERIOD = [620, 1080];    // medium stroke period ms (one full down+up), re-rolled per stroke (irregular)
+const FILL_ASYM_MAX = 0.32;         // up vs down duration split deviates from 50/50 by up to this (per phrase, random sign)
+const FILL_HOLD = [480, 1150];      // dwell ms at the held extreme (deepHold / topNod)
+const FILL_R0_AMP = [12, 34];       // twist amplitude (± from centre), irregular per swing
+const FILL_R0_PERIOD = [520, 1300]; // twist half-swing duration ms, irregular
+const FILL_TILT_AMP = 24;           // R2 amplitude when locked 1:1 to L0 (pitchLock)
+const FILL_GRIND_AMP = 17;          // R1/R2 circle radius (grind)
+const FILL_GRIND_PERIOD = [760, 1500];
+const FILL_EDGE_RAMP = 320;         // ms: rotational axes ease from/to neutral at gap edges (no step between gaps)
+// motif repertoire (uniform weight — tune by duplicating favourites in this list)
+const FILL_MOTIFS = ['twist', 'pitchLock', 'longSep', 'deepHold', 'grind', 'shallowDeep', 'topNod'];
+
+function bfRand(a, b) { return a + Math.random() * (b - a); }
+function bfRandInt(a, b) { return Math.floor(bfRand(a, b + 1)); }
+function bfPick(a) { return a[Math.floor(Math.random() * a.length)]; }
+function bfClamp(v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
+// half-cosine ease: zero velocity at both ends => smooth turning points (no sawtooth)
+function bfCos(p0, p1, u) { u = u < 0 ? 0 : u > 1 ? 1 : u; return p0 + (p1 - p0) * (1 - Math.cos(Math.PI * u)) / 2; }
+// 0 at a window's edges, 1 inside — keeps rotational axes resting at neutral between gaps
+function bfEdgeEnv(t, t0, t1, ramp) {
+  return Math.max(0, Math.min(1, Math.min((t - t0) / ramp, (t1 - t) / ramp)));
+}
+function bfMotifConfig(m) {
+  switch (m) {
+    case 'twist':       return { range: 'med',   hold: null, twist: true };
+    case 'pitchLock':   return { range: 'med',   hold: null, pitch: true };
+    case 'longSep':     return { range: 'long',  hold: null, twist: true, slow: true };
+    case 'deepHold':    return { range: 'med',   hold: 'hi', twist: true };
+    case 'grind':       return { range: 'short', hold: null, twist: true, grind: true };
+    case 'shallowDeep': return { range: 'med',   hold: null, twist: true, shallowDeep: true };
+    case 'topNod':      return { range: 'short', hold: 'lo', pitch: true };
+    default:            return { range: 'med',   hold: null, twist: true };
+  }
+}
+// Light one-pole smoothing over a dense point stream — softens the step where a
+// phrase hands a rotational axis between motifs (grind <-> pitch <-> neutral) so
+// it eases over ~tau ms instead of jumping. Keeps the first value as the anchor.
+function bfSmooth(arr, tau, spacing) {
+  if (arr.length < 2) return arr;
+  const k = 1 - Math.exp(-spacing / tau);
+  let y = arr[0].pos;
+  for (let i = 1; i < arr.length; i++) { y += (arr[i].pos - y) * k; arr[i].pos = Math.round(y * 10) / 10; }
+  return arr;
+}
+// Render a keyframe list into dense points over [t0,t1] via half-cosine easing.
+function bfRenderKf(kf, t0, t1, spacing) {
+  const out = [];
+  if (kf.length === 0) return out;
+  let i = 0;
+  for (let t = t0; t <= t1 + 0.5; t += spacing) {
+    while (i < kf.length - 2 && t >= kf[i + 1].at) i++;
+    const a = kf[i], b = kf[Math.min(i + 1, kf.length - 1)];
+    const u = b.at > a.at ? (t - a.at) / (b.at - a.at) : 1;
+    out.push({ at: Math.round(t), pos: Math.round(bfClamp(bfCos(a.pos, b.pos, u)) * 10) / 10 });
+  }
+  return out;
+}
+
+// Generate one idle window's worth of L0 + rotational points (appended in place).
+function bfGenWindow(w, l0Pts, rotPts, rotUsed) {
+  const { t0, t1, startPos, endPos } = w;
+
+  // --- phrase plan: random motif per segment ---
+  const phrases = [];
+  let cur = t0;
+  while (cur < t1 - 200) {
+    let end = Math.min(t1, cur + bfRand(FILL_PHRASE_MIN, FILL_PHRASE_MAX));
+    if (t1 - end < FILL_PHRASE_MIN * 0.5) end = t1;
+    const motif = bfPick(FILL_MOTIFS);
+    phrases.push({ t0: cur, t1: end, cfg: bfMotifConfig(motif), asym: bfRand(-FILL_ASYM_MAX, FILL_ASYM_MAX), grindP: bfRand(FILL_GRIND_PERIOD[0], FILL_GRIND_PERIOD[1]) });
+    cur = end;
+  }
+  if (phrases.length === 0) phrases.push({ t0, t1, cfg: bfMotifConfig('twist'), asym: 0, grindP: 1000 });
+
+  // --- L0 keyframes (extremes) across the window, then smooth-render ---
+  const kfL0 = [{ at: t0, pos: startPos }];
+  let t = t0, goHigh = startPos < FILL_CENTER, strokeCount = 0;
+  for (const ph of phrases) {
+    const R = FILL_RANGE[ph.cfg.range];
+    while (t < ph.t1 - 60) {
+      let lo = R.lo, hi = R.hi;
+      // shallowDeep: shallow strokes stay high (58-80), every few strokes one deep dip to ~10
+      if (ph.cfg.shallowDeep) { const deep = (strokeCount % bfRandInt(3, 4)) === 0; lo = deep ? 10 : 58; hi = 80; }
+      const target = goHigh ? hi : lo;
+      let period = bfRand(FILL_PERIOD[0], FILL_PERIOD[1]);
+      if (ph.cfg.slow) period *= 1.5;
+      const frac = goHigh ? (0.5 + ph.asym) : (0.5 - ph.asym);
+      const dur = period * Math.max(0.3, frac); // floor keeps the fast half from spiking velocity on long strokes
+      if (t + dur > ph.t1 - 20) break;          // not enough room: end the phrase cleanly (next keyframe glides smoothly across the seam) rather than cramming a full-range stroke into a sliver of time
+      t += dur;
+      kfL0.push({ at: Math.round(t), pos: target });
+      if (ph.cfg.hold && ((ph.cfg.hold === 'hi' && goHigh) || (ph.cfg.hold === 'lo' && !goHigh))) {
+        t += bfRand(FILL_HOLD[0], FILL_HOLD[1]);
+        if (t < ph.t1) kfL0.push({ at: Math.round(t), pos: target });
+      }
+      goHigh = !goHigh;
+      strokeCount++;
+    }
+  }
+  // End glide to endPos: drop any keyframes hugging the edge so the final move
+  // spans a sane duration (>= ~260ms) instead of snapping in a couple of samples.
+  while (kfL0.length > 1 && t1 - kfL0[kfL0.length - 1].at < 260) kfL0.pop();
+  if (kfL0[kfL0.length - 1].at >= t1 - 1) kfL0[kfL0.length - 1].pos = endPos;
+  else kfL0.push({ at: Math.round(t1), pos: endPos });
+  const l0r = bfRenderKf(kfL0, t0, t1, FILL_SPACING);
+  for (const p of l0r) l0Pts.push(p);
+
+  // --- R0 twist: irregular keyframes where the motif twists, neutral otherwise ---
+  if (phrases.some(p => p.cfg.twist)) {
+    rotUsed.R0 = true;
+    const kfR0 = [{ at: t0, pos: FILL_CENTER }];
+    let rt = t0, sign = Math.random() < 0.5 ? 1 : -1;
+    for (const ph of phrases) {
+      if (!ph.cfg.twist) { // ease the twist back to neutral, then rest for this phrase
+        const settle = Math.min(ph.t1, ph.t0 + 350);
+        kfR0.push({ at: Math.round(settle), pos: FILL_CENTER });
+        rt = ph.t1; kfR0.push({ at: Math.round(rt), pos: FILL_CENTER });
+        continue;
+      }
+      while (rt < ph.t1 - 60) {
+        rt += bfRand(FILL_R0_PERIOD[0], FILL_R0_PERIOD[1]);
+        if (rt > ph.t1) rt = ph.t1;
+        kfR0.push({ at: Math.round(rt), pos: bfClamp(FILL_CENTER + sign * bfRand(FILL_R0_AMP[0], FILL_R0_AMP[1])) });
+        sign = -sign;
+      }
+    }
+    kfR0.push({ at: Math.round(t1), pos: FILL_CENTER });
+    const wR0 = [];
+    for (const p of bfRenderKf(kfR0, t0, t1, FILL_SPACING)) {
+      const env = bfEdgeEnv(p.at, t0, t1, FILL_EDGE_RAMP);
+      wR0.push({ at: p.at, pos: Math.round(bfClamp(FILL_CENTER + (p.pos - FILL_CENTER) * env) * 10) / 10 });
+    }
+    bfSmooth(wR0, 90, FILL_SPACING);
+    for (const p of wR0) rotPts.R0.push(p);
+  }
+
+  // --- R1/R2: grind circle (R1=cos, R2=sin) or R2 pitch locked 1:1 to L0 ---
+  const usesGrind = phrases.some(p => p.cfg.grind);
+  const usesPitch = phrases.some(p => p.cfg.pitch);
+  if (usesGrind || usesPitch) {
+    rotUsed.R2 = true;
+    if (usesGrind) rotUsed.R1 = true;
+    const wR1 = [], wR2 = [];
+    for (let tt = t0; tt <= t1 + 0.5; tt += FILL_SPACING) {
+      let ph = phrases[phrases.length - 1];
+      for (let k = 0; k < phrases.length; k++) { if (tt < phrases[k].t1) { ph = phrases[k]; break; } }
+      const env = bfEdgeEnv(tt, t0, t1, FILL_EDGE_RAMP);
+      let r1 = FILL_CENTER, r2 = FILL_CENTER;
+      if (ph.cfg.grind) {
+        const theta = 2 * Math.PI * (tt - ph.t0) / ph.grindP;
+        r1 = FILL_CENTER + FILL_GRIND_AMP * Math.cos(theta) * env;
+        r2 = FILL_CENTER + FILL_GRIND_AMP * Math.sin(theta) * env;
+      } else if (ph.cfg.pitch) {
+        const R = FILL_RANGE[ph.cfg.range];
+        const mid = (R.lo + R.hi) / 2, half = Math.max(1, (R.hi - R.lo) / 2);
+        const idx = Math.round((tt - t0) / FILL_SPACING);
+        const l0v = (idx >= 0 && idx < l0r.length) ? l0r[idx].pos : FILL_CENTER;
+        r2 = FILL_CENTER + FILL_TILT_AMP * ((l0v - mid) / half) * env;
+      }
+      if (usesGrind) wR1.push({ at: Math.round(tt), pos: Math.round(bfClamp(r1) * 10) / 10 });
+      wR2.push({ at: Math.round(tt), pos: Math.round(bfClamp(r2) * 10) / 10 });
+    }
+    bfSmooth(wR1, 90, FILL_SPACING);
+    bfSmooth(wR2, 90, FILL_SPACING);
+    for (const p of wR1) rotPts.R1.push(p);
+    for (const p of wR2) rotPts.R2.push(p);
+  }
+}
+
+// Splice the synthetic L0 points into the gaps (real strokes are left intact).
+function bfSpliceL0(pts, windows) {
+  if (!pts.length) return;
+  let fs = funscripts['L0'];
+  if (!fs) fs = funscripts['L0'] = { actions: [] };
+  let acts = fs.actions.filter(a => !windows.some(w => a.at > w.t0 && a.at < w.t1));
+  acts = acts.concat(pts);
+  acts.sort((a, b) => a.at - b.at);
+  fs.actions = acts;
+  fs._blankfill = true;
+}
+// Splice a synthetic rotational axis. Never clobbers a native (author) axis;
+// freely replaces an empty axis or one previously synthesised by borrow/blank-fill.
+function bfSpliceRot(aid, pts, windows) {
+  if (!pts.length) return;
+  let fs = funscripts[aid];
+  if (fs && fs.actions && fs.actions.length && !fs._borrowed && !fs._blankfill) {
+    console.log('[FunLib] blank-fill: skip ' + aid + ' (native script present)');
+    return;
+  }
+  if (!fs) fs = funscripts[aid] = { actions: [{ at: 0, pos: FILL_CENTER }] };
+  let acts = fs.actions.filter(a => !windows.some(w => a.at >= w.t0 && a.at <= w.t1));
+  acts = acts.concat(pts);
+  acts.sort((a, b) => a.at - b.at);
+  if (acts.length && acts[0].at > 0) acts.unshift({ at: 0, pos: FILL_CENTER });
+  fs.actions = acts;
+  fs._blankfill = true;
+}
+
+// Public: fill the original L0's idle gaps. Call AFTER borrow (which reads the
+// real L0 as its clock) so the gaps are still genuinely idle when measured here.
+function applyBlankFill(targetMs) {
+  if (!targetMs || targetMs <= 0) return;
+  const l0 = funscripts['L0'];
+  const l0Acts = (l0 && l0.actions) ? l0.actions : [];
+
+  const windows = [];
+  if (l0Acts.length === 0) {
+    windows.push({ t0: 0, t1: targetMs, startPos: FILL_CENTER, endPos: FILL_CENTER });
+  } else {
+    const first = l0Acts[0], last = l0Acts[l0Acts.length - 1];
+    if (first.at >= FILL_GAP_THRESHOLD) windows.push({ t0: 0, t1: first.at - FILL_EDGE_MARGIN, startPos: FILL_CENTER, endPos: first.pos });
+    for (let i = 1; i < l0Acts.length; i++) {
+      if (l0Acts[i].at - l0Acts[i - 1].at >= FILL_GAP_THRESHOLD)
+        windows.push({ t0: l0Acts[i - 1].at + FILL_EDGE_MARGIN, t1: l0Acts[i].at - FILL_EDGE_MARGIN, startPos: l0Acts[i - 1].pos, endPos: l0Acts[i].pos });
+    }
+    if (targetMs - last.at >= FILL_GAP_THRESHOLD) windows.push({ t0: last.at + FILL_EDGE_MARGIN, t1: targetMs, startPos: last.pos, endPos: FILL_CENTER });
+  }
+  const valid = windows.filter(w => w.t1 - w.t0 >= 800);
+  if (valid.length === 0) { console.log('[FunLib] blank-fill: no idle gaps'); return; }
+
+  const l0Pts = [];
+  const rotPts = { R0: [], R1: [], R2: [] };
+  const rotUsed = { R0: false, R1: false, R2: false };
+  for (const w of valid) bfGenWindow(w, l0Pts, rotPts, rotUsed);
+
+  bfSpliceL0(l0Pts, valid);
+  for (const aid of ['R0', 'R1', 'R2']) if (rotUsed[aid]) bfSpliceRot(aid, rotPts[aid], valid);
+  console.log('[FunLib] blank-fill: ' + valid.length + ' gaps, L0 +' + l0Pts.length + ' pts, axes ' +
+    Object.keys(rotUsed).filter(a => rotUsed[a]).join('/'));
+}
+
+// ---- synthesis orchestration (borrow + blank-fill, re-bakeable) ------------
+// Snapshot the item's funscripts BEFORE any synthesis so a live toggle can
+// restore the originals and re-apply from scratch without restarting playback.
+function bfSnapshotOriginal() {
+  _origFunscripts = {};
+  for (const aid of Object.keys(funscripts)) {
+    const a = funscripts[aid].actions || [];
+    _origFunscripts[aid] = a.map(p => ({ at: p.at, pos: p.pos }));
+  }
+}
+function bfRestoreOriginal() {
+  funscripts = {};
+  if (!_origFunscripts) return;
+  for (const aid of Object.keys(_origFunscripts)) funscripts[aid] = { actions: _origFunscripts[aid].map(p => ({ at: p.at, pos: p.pos })) };
+}
+// Apply the currently-enabled synthesis onto the (already-loaded) originals.
+async function applySynthesis() {
+  borrowEnabled = localStorage.getItem('erodeck_borrow_multiaxis') !== '0';
+  blankFillEnabled = localStorage.getItem('erodeck_blank_fill') === '1';
+  if (borrowEnabled && _synthPool) await applyBorrowedMultiAxis(_synthPool, _synthTargetMs); // borrow first: reads the real L0 as its clock
+  if (blankFillEnabled) applyBlankFill(_synthTargetMs);                                       // then fill the (still-idle) gaps
+}
+// Live re-bake for the current item (used by the phone toggles): restore the
+// originals, re-apply synthesis, neutralise any axes that disappeared. Playback
+// position is untouched (timingSource is not restarted).
+async function rebakeSynthesis() {
+  if (!_origFunscripts) return;
+  const prevAxes = Object.keys(funscripts);
+  const releaseSynthPending = beginSynthPending();
+  try {
+    bfRestoreOriginal();
+    await applySynthesis();
+  } finally {
+    releaseSynthPending();
+  }
+  const newAxes = Object.keys(funscripts);
+  const removed = prevAxes.filter(a => !newAxes.includes(a));
+  if (isConnected && removed.length) sendAxesToNeutral(removed);
+  updateScriptInfo();
+  drawTimeline();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+}
+
+// Best-effort target duration for borrowed-axis stitching.
+function l0DurationMs() {
+  let m = 0;
+  for (const axis of AXES) {
+    const fs = funscripts[axis.id];
+    if (fs && fs.actions && fs.actions.length) m = Math.max(m, fs.actions[fs.actions.length - 1].at);
+  }
+  return m;
+}
+function waitForVideoDurationMs(timeoutMs) {
+  return new Promise(resolve => {
+    if (videoEl && isFinite(videoEl.duration) && videoEl.duration > 0) return resolve(videoEl.duration * 1000);
+    if (!videoEl || !videoEl.src) return resolve(0);
+    // 'error' already fired and won't fire again - resolve now instead of
+    // waiting out the full timeout on a load that is already dead.
+    if (videoEl.error) return resolve(0);
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; cleanup(); resolve(v); };
+    const onMeta = () => finish((isFinite(videoEl.duration) && videoEl.duration > 0) ? videoEl.duration * 1000 : 0);
+    const onErr = () => finish(0);
+    const cleanup = () => {
+      videoEl.removeEventListener('loadedmetadata', onMeta);
+      videoEl.removeEventListener('error', onErr);
+      clearTimeout(to);
+    };
+    const to = setTimeout(() => finish(0), timeoutMs || 4000);
+    videoEl.addEventListener('loadedmetadata', onMeta);
+    videoEl.addEventListener('error', onErr);
+  });
+}
+
+function updateScriptInfo() {
+  const el = document.getElementById('scriptInfo');
+  const parts = [];
+  for (const axis of AXES) {
+    if (funscripts[axis.id]) {
+      const fs = funscripts[axis.id];
+      const tag = (fs._borrowed ? ' 🎲' : '') + (fs._blankfill ? ' 🌊' : ''); // 🎲 borrowed · 🌊 blank-fill
+      parts.push(`<span class="loaded">${axis.id} (${axis.name}): ${fs.actions.length} pts${tag}</span>`);
+    }
+  }
+  el.innerHTML = parts.length > 0 ? parts.join('<br>') : 'No scripts loaded';
+}
+
+// ===== VIDEO PLAYER =====
+// --- Centered overlay (playback errors / autoplay prompt). Click dismisses
+// --- it and runs the optional onClick action.
+let playerOverlayEl = null;
+function showPlayerOverlay(message, onClick) {
+  hidePlayerOverlay();
+  const el = document.createElement('div');
+  el.className = 'player-overlay';
+  el.textContent = message;
+  el.addEventListener('click', () => {
+    hidePlayerOverlay();
+    if (typeof onClick === 'function') onClick();
+  });
+  document.getElementById('videoWrap').appendChild(el);
+  playerOverlayEl = el;
+}
+function hidePlayerOverlay() {
+  if (playerOverlayEl && playerOverlayEl.parentNode) playerOverlayEl.parentNode.removeChild(playerOverlayEl);
+  playerOverlayEl = null;
+}
+
+// --- Video error handling + stall watchdog ---
+const VIDEO_ERROR_NAMES = { 1: 'aborted', 2: 'network error', 3: 'decode error', 4: 'source not supported' };
+const STALL_WATCHDOG_MS = 10000;
+let videoErrorStreak = 0;         // consecutive queue items that failed to play
+let videoErrorAdvanceTimer = null;
+let stallWatchTimer = null;
+let stallLastBufferedEnd = 0;
+let stallRecoveredSrc = null;     // src we already attempted a load()-recovery on
+let stallRecoveryCleanup = null;  // undo handler for an in-flight recovery
+
+function clearVideoErrorAdvance() {
+  if (videoErrorAdvanceTimer) { clearTimeout(videoErrorAdvanceTimer); videoErrorAdvanceTimer = null; }
+}
+
+function clearStallWatchdog() {
+  if (stallWatchTimer) { clearTimeout(stallWatchTimer); stallWatchTimer = null; }
+}
+
+// Called on track switch so the old item's timers cannot fire into the new one.
+function resetVideoWatchdogs() {
+  clearVideoErrorAdvance();
+  clearStallWatchdog();
+  if (stallRecoveryCleanup) stallRecoveryCleanup();
+  stallRecoveredSrc = null;
+  hidePlayerOverlay();
+}
+
+function handleVideoFatalError(detail) {
+  // An advance is already scheduled for this item - don't count the same
+  // failure twice (e.g. 'error' event followed by a stall timeout).
+  if (videoErrorAdvanceTimer) return;
+  clearStallWatchdog();
+  document.getElementById('playBtn').innerHTML = '&#9654;';
+  if (isConnected) sendNeutral();
+  videoErrorStreak++;
+  const msg = 'Video playback failed (' + detail + ')';
+  if (videoErrorStreak >= 3) {
+    clearVideoErrorAdvance();
+    showPlayerOverlay(msg + ' — 3 items in a row failed, auto-skip stopped. Click to dismiss.');
+    return;
+  }
+  if (isQueueMode && currentQueueIndex >= 0 && currentQueueIndex < queue.length - 1) {
+    showPlayerOverlay(msg + ' — skipping to the next item…');
+    videoErrorAdvanceTimer = setTimeout(() => {
+      videoErrorAdvanceTimer = null;
+      playQueueItem(currentQueueIndex + 1);
+    }, 1500);
+  } else {
+    showPlayerOverlay(msg + '. Click to dismiss.');
+  }
+}
+
+function videoBufferedEnd() {
+  try {
+    const b = videoEl.buffered;
+    return b && b.length ? b.end(b.length - 1) : 0;
+  } catch (e) { return 0; }
+}
+
+// Armed on waiting/stalled, disarmed by timeupdate/playing. If the position is
+// frozen for STALL_WATCHDOG_MS and the buffer stopped growing, try one
+// load()+seek recovery per src, then fail over to the error flow.
+function armStallWatchdog() {
+  if (isScriptOnly || stallWatchTimer) return;
+  stallLastBufferedEnd = videoBufferedEnd();
+  stallWatchTimer = setTimeout(onStallTimeout, STALL_WATCHDOG_MS);
+}
+
+function onStallTimeout() {
+  stallWatchTimer = null;
+  if (isScriptOnly || videoEl.paused) return; // user-paused is not a stall
+  const bufEnd = videoBufferedEnd();
+  if (bufEnd > stallLastBufferedEnd + 0.01) {
+    // Data is still arriving - keep watching instead of interrupting the load.
+    stallLastBufferedEnd = bufEnd;
+    stallWatchTimer = setTimeout(onStallTimeout, STALL_WATCHDOG_MS);
+    return;
+  }
+  const src = videoEl.currentSrc || videoEl.src;
+  if (!src || stallRecoveredSrc === src) {
+    // Recovery already attempted for this src - give up via the error flow.
+    handleVideoFatalError('stalled');
+    return;
+  }
+  stallRecoveredSrc = src;
+  const resumeTime = videoEl.currentTime;
+  const onMeta = () => {
+    if (stallRecoveryCleanup) stallRecoveryCleanup();
+    try { videoEl.currentTime = resumeTime; } catch (e) {}
+    videoEl.play().catch(() => {});
+  };
+  const metaTimer = setTimeout(() => {
+    if (stallRecoveryCleanup) stallRecoveryCleanup();
+    handleVideoFatalError('stalled');
+  }, STALL_WATCHDOG_MS);
+  stallRecoveryCleanup = () => {
+    clearTimeout(metaTimer);
+    videoEl.removeEventListener('loadedmetadata', onMeta);
+    stallRecoveryCleanup = null;
+  };
+  console.warn('[FunLib] Playback stalled, attempting reload at', resumeTime.toFixed(1) + 's');
+  videoEl.addEventListener('loadedmetadata', onMeta);
+  videoEl.load();
+}
+
+function setupVideoPlayer() {
+  videoEl.addEventListener('loadedmetadata', () => {
+    document.getElementById('duration').textContent = formatTime(timingSource.duration);
+    drawTimeline();
+    // Duration just became known — controllers can now build a real timeline.
+    if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+  });
+  videoEl.addEventListener('timeupdate', () => {
+    clearStallWatchdog(); // playback position moved - not stalled
+    if (!isSeeking) updateSeekBar();
+    updateTimeDisplay();
+  });
+  videoEl.addEventListener('playing', () => {
+    videoErrorStreak = 0; // a successfully playing item breaks the failure streak
+    clearStallWatchdog();
+    hidePlayerOverlay();
+  });
+  videoEl.addEventListener('error', () => {
+    const err = videoEl.error;
+    if (isScriptOnly || !err) return;
+    // Code 1 (aborted) fires when a load is deliberately interrupted (e.g. the
+    // user switched tracks mid-load) - not a playback failure, don't auto-skip.
+    if (err.code === 1) return;
+    if (stallRecoveryCleanup) stallRecoveryCleanup();
+    handleVideoFatalError(VIDEO_ERROR_NAMES[err.code] || ('error ' + err.code));
+  });
+  videoEl.addEventListener('waiting', armStallWatchdog);
+  videoEl.addEventListener('stalled', armStallWatchdog);
+  videoEl.addEventListener('play', () => {
+    document.getElementById('playBtn').innerHTML = '&#9646;&#9646;';
+    // Capture current positions for smooth ramp-in
+    playRampStart = performance.now();
+    rampFromValues = {};
+    for (const axis of AXES) {
+      if (funscripts[axis.id]) {
+        rampFromValues[axis.id] = axisValues[axis.id] !== undefined ? axisValues[axis.id] : 0.5;
+      }
+    }
+    startUpdateLoop();
+  });
+  videoEl.addEventListener('pause', () => {
+    handlePlaybackPause();
+  });
+  videoEl.addEventListener('ended', () => {
+    document.getElementById('playBtn').innerHTML = '&#9654;';
+    if (isConnected) sendNeutral();
+    // Auto-advance queue
+    if (isQueueMode && currentQueueIndex >= 0) {
+      if (currentQueueIndex < queue.length - 1) {
+        playQueueItem(currentQueueIndex + 1);
+      } else if (isShuffleMode && queue.length > 0) {
+        // Reshuffle and restart from beginning
+        shuffleArray(queue);
+        persistQueueState();
+        renderQueueList();
+        playQueueItem(0);
+      }
+    }
+  });
+
+  // Double-click for fullscreen
+  document.getElementById('videoWrap').addEventListener('dblclick', toggleFullscreen);
+}
+
+function toggleFullscreen() {
+  const wrap = document.getElementById('videoWrap');
+  if (document.fullscreenElement) {
+    document.exitFullscreen();
+  } else {
+    wrap.requestFullscreen().catch(() => {});
+  }
+}
+
+function formatTime(s) {
+  if (!s || !isFinite(s)) return '0:00';
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return m + ':' + (sec < 10 ? '0' : '') + sec;
+}
+
+function updateTimeDisplay() {
+  document.getElementById('currentTime').textContent = formatTime(timingSource.currentTime);
+}
+
+function updateSeekBar() {
+  if (!timingSource.duration) return;
+  const pct = (timingSource.currentTime / timingSource.duration) * 100;
+  document.getElementById('seekFill').style.width = pct + '%';
+  document.getElementById('seekThumb').style.left = pct + '%';
+}
+
+// ===== CONTROLS =====
+function setupControls() {
+  // Play/Pause
+  document.getElementById('playBtn').addEventListener('click', togglePlay);
+
+  // Prev / Next / Skip buttons
+  document.getElementById('prevBtn').addEventListener('click', playPrev);
+  document.getElementById('nextBtn').addEventListener('click', playNext);
+  document.getElementById('skipBackBtn').addEventListener('click', () => {
+    triggerSeekRamp();
+    timingSource.currentTime = Math.max(0, timingSource.currentTime - 5);
+  });
+  document.getElementById('skipFwdBtn').addEventListener('click', () => {
+    triggerSeekRamp();
+    timingSource.currentTime = Math.min(timingSource.duration || 0, timingSource.currentTime + 5);
+  });
+
+  // Seek bar
+  const seekWrap = document.getElementById('seekWrap');
+  let seekDragging = false;
+
+  function seekTo(e) {
+    const rect = seekWrap.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    triggerSeekRamp();
+    timingSource.currentTime = pct * timingSource.duration;
+    updateSeekBar();
+    updateTimeDisplay();
+    drawTimelinePlayhead();
+  }
+
+  seekWrap.addEventListener('mousedown', (e) => { seekDragging = true; isSeeking = true; seekTo(e); });
+  document.addEventListener('mousemove', (e) => { if (seekDragging) seekTo(e); });
+  document.addEventListener('mouseup', () => { if (seekDragging) { seekDragging = false; isSeeking = false; } });
+
+  // Volume (shared with the phone remote's set_volume and the ?volume= launch param)
+  const volSlider = document.getElementById('volumeSlider');
+  volSlider.addEventListener('input', () => {
+    setPlayerVolume(Number(volSlider.value), true);
+  });
+  applyInitialVolume();
+
+  // Visualization toggle button
+  document.getElementById('vizToggleBtn').addEventListener('click', toggleVizMode);
+
+  // Fullscreen button
+  document.getElementById('fsBtn').addEventListener('click', toggleFullscreen);
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    // Space bar always toggles play, even when an input is focused
+    if (e.key === ' ' || e.code === 'Space') {
+      e.preventDefault();
+      togglePlay();
+      return;
+    }
+    if (e.target.tagName === 'INPUT') return;
+    switch (e.key) {
+      case 'v':
+      case 'V':
+        toggleVizMode();
+        break;
+      case 'f':
+      case 'F':
+        toggleFullscreen();
+        break;
+      case 'w':
+      case 'W':
+        toggleViewMode();
+        break;
+      case 'Escape':
+        if (viewMode === 'full' && !document.fullscreenElement) setViewMode('normal', true);
+        break;
+      case 'j':
+      case 'J':
+        triggerSeekRamp();
+        timingSource.currentTime = Math.max(0, timingSource.currentTime - 5);
+        break;
+      case 'l':
+      case 'L':
+        triggerSeekRamp();
+        timingSource.currentTime = Math.min(timingSource.duration || 0, timingSource.currentTime + 5);
+        break;
+      case 'ArrowLeft':
+        e.preventDefault();
+        adjustGlobalSpeed(-0.1);
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        adjustGlobalSpeed(0.1);
+        break;
+      case 'ArrowUp':
+        if (!isScriptOnly) setPlayerVolume(videoEl.volume + 0.1, true);
+        break;
+      case 'ArrowDown':
+        if (!isScriptOnly) setPlayerVolume(videoEl.volume - 0.1, true);
+        break;
+      case 'p':
+      case 'P':
+        playPrev();
+        break;
+      case 'n':
+      case 'N':
+        playNext();
+        break;
+    }
+  });
+
+  // Global speed/offset
+  const speedEl = document.getElementById('globalSpeed');
+  const speedValEl = document.getElementById('globalSpeedVal');
+  speedEl.addEventListener('input', () => {
+    globalSpeed = parseFloat(speedEl.value);
+    speedValEl.textContent = globalSpeed.toFixed(1) + 'x';
+    saveSettings();
+  });
+
+  const offsetEl = document.getElementById('globalOffset');
+  const offsetValEl = document.getElementById('globalOffsetVal');
+  offsetEl.addEventListener('input', () => {
+    globalOffset = parseInt(offsetEl.value);
+    offsetValEl.textContent = globalOffset + 'ms';
+    saveSettings();
+  });
+
+  document.getElementById('resetAllBtn').addEventListener('click', resetAllSettings);
+}
+
+function triggerSeekRamp() {
+  cancelSeekSettle();
+  playRampStart = performance.now();
+  rampFromValues = {};
+  for (const axis of AXES) {
+    if (funscripts[axis.id]) {
+      rampFromValues[axis.id] = axisValues[axis.id] !== undefined ? axisValues[axis.id] : 0.5;
+    }
+  }
+}
+
+// play() may return undefined (VirtualTimer) or a promise that rejects
+// (autoplay policy / interrupted load) — never let that become an unhandled
+// rejection.
+function safePlay(source) {
+  if (!source) return;
+  const p = source.play();
+  if (p && typeof p.catch === 'function') p.catch(e => console.warn('[FunLib] Play failed:', e));
+}
+
+// Cancelling an active settle must not swallow its deferred resume: by default
+// a pending resumeAfter is honoured immediately. Pass false when the caller
+// manages playback itself (settle completion, togglePlay, track switch).
+function cancelSeekSettle(resumePlayback) {
+  const shouldResume = seekSettleState.active && seekSettleState.resumeAfter && resumePlayback !== false;
+  seekSettleState.active = false;
+  seekSettleState.resumeAfter = false;
+  seekSettleState.targetTime = 0;
+  seekSettleState.startAt = 0;
+  seekSettleState.startValues = {};
+  seekSettleState.targetValues = {};
+  if (shouldResume && timingSource && timingSource.paused) safePlay(timingSource);
+}
+
+function handlePlaybackPause() {
+  document.getElementById('playBtn').innerHTML = '&#9654;';
+  if (suppressPauseNeutral) {
+    suppressPauseNeutral = false;
+    return;
+  }
+  if (isConnected) sendNeutral();
+}
+
+function hasLoadedScriptAxes() {
+  for (const axis of AXES) {
+    if (funscripts[axis.id] && funscripts[axis.id].actions && funscripts[axis.id].actions.length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function smoothSeekToTime(targetTime, options) {
+  if (!timingSource || !timingSource.duration) return;
+
+  const clampedTime = Math.max(0, Math.min(timingSource.duration, Number(targetTime) || 0));
+  // Re-entrant seek during an active settle: the source is paused by the first
+  // settle, so also inherit its pending resumeAfter or playback would never resume.
+  const wasPlaying = options && typeof options.resumeAfter === 'boolean'
+    ? !!options.resumeAfter
+    : (!timingSource.paused || (seekSettleState.active && seekSettleState.resumeAfter));
+
+  if (!isConnected || !hasLoadedScriptAxes()) {
+    cancelSeekSettle();
+    triggerSeekRamp();
+    timingSource.currentTime = clampedTime;
+    updateSeekBar();
+    updateTimeDisplay();
+    drawTimelinePlayhead();
+    return;
+  }
+
+  const startValues = {};
+  const targetValues = {};
+  for (const axis of AXES) {
+    if (!funscripts[axis.id]) continue;
+    startValues[axis.id] = axisValues[axis.id] !== undefined ? axisValues[axis.id] : 0.5;
+    targetValues[axis.id] = applyRange(getAxisValue(axis.id, clampedTime * 1000), axis.id);
+  }
+
+  if (!timingSource.paused) {
+    suppressPauseNeutral = true;
+    timingSource.pause();
+  }
+
+  timingSource.currentTime = clampedTime;
+  updateSeekBar();
+  updateTimeDisplay();
+  drawTimelinePlayhead();
+
+  seekSettleState.active = true;
+  seekSettleState.resumeAfter = wasPlaying;
+  seekSettleState.targetTime = clampedTime;
+  seekSettleState.startAt = performance.now();
+  seekSettleState.duration = SEEK_SETTLE_MS;
+  seekSettleState.startValues = startValues;
+  seekSettleState.targetValues = targetValues;
+
+  startUpdateLoop();
+}
+
+function togglePlay() {
+  // Cancel without resuming: the explicit play/pause below decides the state.
+  if (seekSettleState.active) cancelSeekSettle(false);
+  if (timingSource.paused) safePlay(timingSource);
+  else timingSource.pause();
+}
+
+function playPrev() {
+  if (!isQueueMode || currentQueueIndex <= 0) return;
+  playQueueItem(currentQueueIndex - 1);
+}
+
+function playNext() {
+  if (!isQueueMode || currentQueueIndex < 0) return;
+  if (currentQueueIndex < queue.length - 1) {
+    playQueueItem(currentQueueIndex + 1);
+  } else if (isShuffleMode && queue.length > 0) {
+    shuffleArray(queue);
+    persistQueueState();
+    renderQueueList();
+    playQueueItem(0);
+  }
+}
+
+function updateQueueNavButtons() {
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  if (isQueueMode && queue.length > 1) {
+    prevBtn.style.display = '';
+    nextBtn.style.display = '';
+    prevBtn.disabled = currentQueueIndex <= 0;
+    nextBtn.disabled = currentQueueIndex >= queue.length - 1 && !isShuffleMode;
+  } else {
+    prevBtn.style.display = 'none';
+    nextBtn.style.display = 'none';
+  }
+}
+
+function toggleVizMode() {
+  if (isScriptOnly) return; // Already in viz-only, no toggle needed
+  vizMode = !vizMode;
+  const wrap = document.getElementById('videoWrap');
+  const btn = document.getElementById('vizToggleBtn');
+
+  if (vizMode) {
+    // Hide video, show viz canvas
+    videoEl.style.display = 'none';
+    wrap.classList.add('script-only');
+    if (!vizCanvas) {
+      vizCanvas = document.createElement('canvas');
+      vizCanvas.className = 'viz-canvas';
+      wrap.appendChild(vizCanvas);
+      vizCtx = vizCanvas.getContext('2d');
+    }
+    vizCanvas.style.display = 'block';
+    function resizeViz() {
+      const rect = wrap.getBoundingClientRect();
+      vizCanvas.width = rect.width * window.devicePixelRatio;
+      vizCanvas.height = rect.height * window.devicePixelRatio;
+      vizCtx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+    }
+    resizeViz();
+    if (!toggleVizMode._resizeHandler) {
+      toggleVizMode._resizeHandler = resizeViz;
+      window.addEventListener('resize', resizeViz);
+    }
+    btn.classList.add('active');
+    // Draw immediately
+    drawScriptVisualization();
+  } else {
+    // Show video, hide viz canvas
+    videoEl.style.display = '';
+    wrap.classList.remove('script-only');
+    if (vizCanvas) vizCanvas.style.display = 'none';
+    btn.classList.remove('active');
+    if (toggleVizMode._resizeHandler) {
+      window.removeEventListener('resize', toggleVizMode._resizeHandler);
+      toggleVizMode._resizeHandler = null;
+    }
+  }
+}
+
+function adjustGlobalSpeed(delta) {
+  globalSpeed = Math.round(Math.max(0.1, Math.min(3.0, globalSpeed + delta)) * 10) / 10;
+  const speedEl = document.getElementById('globalSpeed');
+  const speedValEl = document.getElementById('globalSpeedVal');
+  speedEl.value = globalSpeed;
+  speedValEl.textContent = globalSpeed.toFixed(1) + 'x';
+  saveSettings();
+}
+
+function shuffleArray(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+// ===== FUNSCRIPT ENGINE =====
+function getAxisValue(axisId, timeMs) {
+  const fs = funscripts[axisId];
+  if (!fs || !fs.actions || fs.actions.length === 0) return 50; // neutral
+
+  const settings = axisSettings[axisId] || DEFAULT_AXIS_SETTINGS;
+  const adjustedTime = timeMs - globalOffset - settings.offset;
+  const actions = fs.actions;
+
+  // Binary search for the right interval
+  if (adjustedTime <= actions[0].at) return actions[0].pos;
+  if (adjustedTime >= actions[actions.length - 1].at) return actions[actions.length - 1].pos;
+
+  let lo = 0, hi = actions.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (actions[mid].at <= adjustedTime) lo = mid;
+    else hi = mid;
+  }
+
+  // Linear interpolation
+  const a = actions[lo], b = actions[hi];
+  const t = (adjustedTime - a.at) / (b.at - a.at);
+  return a.pos + (b.pos - a.pos) * t;
+}
+
+function applyRange(rawValue, axisId) {
+  const settings = axisSettings[axisId] || DEFAULT_AXIS_SETTINGS;
+  const normalized = rawValue / 100; // 0-1
+  const speed = settings.speed * globalSpeed;
+
+  // Apply speed scaling (stretch from center)
+  let scaled = 0.5 + (normalized - 0.5) * speed;
+  scaled = Math.max(0, Math.min(1, scaled));
+
+  // Apply range mapping
+  const min = settings.min / 100;
+  const max = settings.max / 100;
+
+  let mapped;
+  if (settings.invert) {
+    mapped = max - scaled * (max - min);
+  } else {
+    mapped = min + scaled * (max - min);
+  }
+
+  return Math.max(0, Math.min(1, mapped));
+}
+
+function valueToTCode(value01) {
+  // value01 is 0.0 - 1.0, map to 0000-9999
+  return Math.round(value01 * 9999);
+}
+
+function computeSeekSettleAxes() {
+  if (!seekSettleState.active) return false;
+
+  const elapsed = performance.now() - seekSettleState.startAt;
+  const progress = Math.min(1, elapsed / Math.max(1, seekSettleState.duration));
+  const eased = 1 - Math.pow(1 - progress, 3);
+
+  for (const [axisId, targetValue] of Object.entries(seekSettleState.targetValues)) {
+    const startValue = seekSettleState.startValues[axisId] !== undefined
+      ? seekSettleState.startValues[axisId]
+      : 0.5;
+    axisValues[axisId] = startValue + (targetValue - startValue) * eased;
+  }
+
+  if (progress >= 1) {
+    const shouldResume = seekSettleState.resumeAfter;
+    cancelSeekSettle(false); // resume is handled right below - avoid a double play()
+    if (shouldResume && timingSource && timingSource.paused) {
+      safePlay(timingSource);
+    }
+  }
+
+  return true;
+}
+
+function computeAllAxes() {
+  if (!timingSource || !timingSource.duration) return;
+  if (computeSeekSettleAxes()) return;
+  if (timingSource.paused) return;
+  const timeMs = timingSource.currentTime * 1000;
+  const now = performance.now();
+  const rampElapsed = now - playRampStart;
+  // Ease-out: smooth blend from saved position to funscript target
+  const rampProgress = Math.min(1, rampElapsed / RAMP_DURATION);
+  const rampFactor = 1 - Math.pow(1 - rampProgress, 3); // cubic ease-out
+
+  for (const axis of AXES) {
+    if (!funscripts[axis.id]) continue;
+    const rawValue = getAxisValue(axis.id, timeMs);
+    const targetValue = applyRange(rawValue, axis.id);
+
+    if (rampProgress < 1 && rampFromValues[axis.id] !== undefined) {
+      // Blend from saved position to funscript target
+      axisValues[axis.id] = rampFromValues[axis.id] + (targetValue - rampFromValues[axis.id]) * rampFactor;
+    } else {
+      axisValues[axis.id] = targetValue;
+    }
+  }
+}
+
+// ===== TCODE SERIAL COMMUNICATION =====
+function setupDevicePanel() {
+  document.getElementById('connectBtn').addEventListener('click', connectDevice);
+  document.getElementById('disconnectBtn').addEventListener('click', disconnectDevice);
+  document.getElementById('connBadge').addEventListener('click', () => {
+    if (isConnected) disconnectDevice();
+    else connectDevice();
+  });
+
+  // Build axis status bars
+  const container = document.getElementById('axisStatus');
+  for (const axis of AXES) {
+    const row = document.createElement('div');
+    row.className = 'axis-row-status';
+    row.innerHTML = `
+      <span class="axis-label" style="color:${axis.color}">${axis.id}</span>
+      <div class="axis-bar-bg"><div class="axis-bar-fill" id="bar_${axis.id}" style="background:${axis.color};width:50%"></div></div>
+      <span class="axis-val" id="val_${axis.id}">50</span>
+    `;
+    container.appendChild(row);
+    // Cache DOM references for update loop
+    cachedBarEls[axis.id] = row.querySelector('.axis-bar-fill');
+    cachedValEls[axis.id] = row.querySelector('.axis-val');
+  }
+}
+
+async function connectDevice() {
+  if (!('serial' in navigator)) {
+    alert('Web Serial API not supported. Please use Chrome/Edge.');
+    return;
+  }
+  try {
+    const pairedPorts = await navigator.serial.getPorts();
+    const selectedPort = pairedPorts.length > 0 ? pairedPorts[0] : await navigator.serial.requestPort();
+
+    await selectedPort.open({
+      baudRate: SERIAL_BAUD,
+      dataBits: 8,
+      parity: 'none',
+      stopBits: 1,
+      flowControl: 'none',
+    });
+
+    // Enable DTR and RTS
+    await selectedPort.setSignals({ dataTerminalReady: true, requestToSend: true });
+
+    port = selectedPort;
+    writer = selectedPort.writable.getWriter();
+    isConnected = true;
+    updateConnectionUI(true, selectedPort.getInfo());
+    document.getElementById('connectBtn').disabled = true;
+    document.getElementById('disconnectBtn').disabled = false;
+    console.log('Connected to serial port');
+  } catch (e) {
+    console.error('Failed to connect:', e);
+    updateConnectionUI(false);
+    document.getElementById('deviceStatus').textContent = 'Error: ' + e.message;
+  }
+}
+
+// Auto-connect to previously paired serial port (paired from main page widget)
+async function autoConnectDevice() {
+  if (!('serial' in navigator) || isConnected) return;
+  try {
+    const ports = await navigator.serial.getPorts();
+    if (ports.length === 0) return;
+    const selectedPort = ports[0];
+    await selectedPort.open({
+      baudRate: SERIAL_BAUD,
+      dataBits: 8,
+      parity: 'none',
+      stopBits: 1,
+      flowControl: 'none',
+    });
+    await selectedPort.setSignals({ dataTerminalReady: true, requestToSend: true });
+    port = selectedPort;
+    writer = selectedPort.writable.getWriter();
+    isConnected = true;
+    updateConnectionUI(true, selectedPort.getInfo());
+    document.getElementById('connectBtn').disabled = true;
+    document.getElementById('disconnectBtn').disabled = false;
+    console.log('Auto-connected to paired serial port');
+  } catch (e) {
+    console.log('Auto-connect skipped:', e.message);
+  }
+}
+
+async function disconnectDevice() {
+  try {
+    if (writer) { writer.releaseLock(); writer = null; }
+    if (reader) { reader.releaseLock(); reader = null; }
+    if (port) { await port.close(); port = null; }
+  } catch (e) { console.warn('Disconnect error:', e); }
+  isConnected = false;
+  lastSentValues = {};
+  updateConnectionUI(false);
+  document.getElementById('connectBtn').disabled = false;
+  document.getElementById('disconnectBtn').disabled = true;
+}
+
+function updateConnectionUI(connected, portInfo) {
+  const dot = document.getElementById('connDot');
+  const label = document.getElementById('connLabel');
+  const status = document.getElementById('deviceStatus');
+  const portEl = document.getElementById('devicePort');
+
+  if (connected) {
+    dot.classList.add('connected');
+    label.textContent = 'Connected';
+    status.textContent = 'Connected';
+    status.style.color = 'var(--green)';
+    if (portInfo) {
+      const info = portInfo.usbVendorId ? `USB ${portInfo.usbVendorId}:${portInfo.usbProductId}` : 'Serial';
+      portEl.textContent = info;
+    }
+  } else {
+    dot.classList.remove('connected');
+    label.textContent = 'Disconnected';
+    status.textContent = 'Not connected';
+    status.style.color = '';
+    portEl.textContent = '-';
+  }
+}
+
+let sendInProgress = false;
+const tcodeEncoder = new TextEncoder();
+
+async function sendTCode() {
+  if (!isConnected || !writer || sendInProgress) return;
+
+  sendInProgress = true;
+  try {
+    // Backpressure FIRST. Web Serial's writer.write() resolves once the chunk is
+    // *accepted into the buffer*, not when the device has executed it — so at a
+    // high tick rate we keep stuffing the OS/device buffer with a new position
+    // every frame, faster than the device drains it. That backlog makes the
+    // device run behind the video (the unstable normal→slow wobble) and keeps it
+    // moving for a while after a pause/skip while it chews through queued
+    // commands. Awaiting `ready` blocks until the stream can actually accept more
+    // data, self-throttling us to the device's real consumption rate and keeping
+    // the buffer short, so pauses/skips take effect promptly.
+    await writer.ready;
+
+    // The await above can span several frames if the device is slow. Re-check
+    // state: bail if we disconnected meanwhile, or if playback paused (in which
+    // case sendNeutral has already issued the return-to-centre — we must not
+    // write a stale script position on top of it and make the device twitch).
+    if (!isConnected || !writer) return;
+    if (timingSource && timingSource.paused && !seekSettleState.active) return;
+
+    // Build from the LATEST axis values (after the await) — when the buffer frees
+    // up we send the current position, not a stale intermediate one (drop-and-
+    // replace), so we never replay old motion.
+    //
+    // Only transmit axes that ACTUALLY MOVED (beyond a small deadband). TCode is
+    // stateful per axis — "L05000" updates only L0 and leaves every other axis at
+    // its last target — so re-sending all 8 axes whenever any one changes is pure
+    // waste. With multi-axis loaded that waste is exactly what floods the serial
+    // link and makes the device fall behind / keep moving after a pause. Sending
+    // just the deltas keeps each command short and the link clear. The deadband
+    // also drops sub-resolution jitter that would otherwise count as a change.
+    const TCODE_DEADBAND = 5; // out of 0..9999 (~0.05%), below device resolution
+    const parts = [];
+    for (const axis of AXES) {
+      const val = axisValues[axis.id];
+      if (val === undefined) continue;
+      const tcodeVal = valueToTCode(val);
+      const last = lastSentValues[axis.id];
+      if (last === undefined || Math.abs(tcodeVal - last) >= TCODE_DEADBAND) {
+        // "I<ms>" tells the device to glide to this position over ~TCODE_MOVE_MS,
+        // so it interpolates between our sparse (~30Hz) updates instead of
+        // snapping. Smooth motion without flooding the Bluetooth link.
+        parts.push(axis.id + String(tcodeVal).padStart(4, '0') + 'I' + TCODE_MOVE_MS);
+        lastSentValues[axis.id] = tcodeVal;
+      }
+    }
+
+    if (parts.length === 0) return;
+
+    await writer.write(tcodeEncoder.encode(parts.join(' ') + '\n'));
+  } catch (e) {
+    console.error('Serial write error:', e);
+    disconnectDevice();
+  } finally {
+    sendInProgress = false;
+  }
+}
+
+function sendNeutral() {
+  // Send all axes to neutral (5000 = 50%) with smooth interpolation
+  // TCode interval format: <axis><value>I<time_ms>
+  const RETURN_MS = 1500; // 1.5 seconds to smoothly return to neutral
+  const parts = [];
+  for (const axis of AXES) {
+    if (funscripts[axis.id]) {
+      parts.push(axis.id + '5000I' + RETURN_MS);
+      lastSentValues[axis.id] = 5000;
+    }
+  }
+  if (parts.length === 0) return;
+  const cmd = parts.join(' ') + '\n';
+  if (writer) {
+    const encoder = new TextEncoder();
+    writer.write(encoder.encode(cmd)).catch(() => {});
+  }
+  // Smoothly animate axis bars to neutral
+  const startTime = performance.now();
+  const startValues = {};
+  for (const axis of AXES) {
+    if (funscripts[axis.id]) {
+      startValues[axis.id] = axisValues[axis.id] !== undefined ? axisValues[axis.id] : 0.5;
+    }
+  }
+  function animateBars(now) {
+    const elapsed = now - startTime;
+    const progress = Math.min(1, elapsed / RETURN_MS);
+    // Ease-out curve for natural feel
+    const eased = 1 - Math.pow(1 - progress, 3);
+    for (const axis of AXES) {
+      if (startValues[axis.id] === undefined) continue;
+      const current = startValues[axis.id] + (0.5 - startValues[axis.id]) * eased;
+      axisValues[axis.id] = current;
+      const pct = (current * 100).toFixed(0);
+      const bar = cachedBarEls[axis.id];
+      const valEl = cachedValEls[axis.id];
+      if (bar) bar.style.width = pct + '%';
+      if (valEl) valEl.textContent = pct;
+    }
+    if (progress < 1) requestAnimationFrame(animateBars);
+  }
+  requestAnimationFrame(animateBars);
+}
+
+// ===== UPDATE LOOP =====
+function startUpdateLoop() {
+  if (updateTimer) return;
+  let lastUpdate = 0;
+
+  function tick(timestamp) {
+    if (timingSource.paused && !seekSettleState.active) {
+      updateTimer = null;
+      return;
+    }
+
+    // Advance VirtualTimer in script-only mode
+    if (!seekSettleState.active && isScriptOnly && timingSource.advance) {
+      timingSource.advance();
+    }
+
+    if (timestamp - lastUpdate >= TCODE_UPDATE_MS) {
+      lastUpdate = timestamp;
+      computeAllAxes();
+      sendTCode();
+      updateAxisBars();
+    }
+
+    // Script-only or viz mode: draw visualization + update time/seek
+    if (isScriptOnly || vizMode) {
+      drawScriptVisualization();
+      if (isScriptOnly) {
+        updateTimeDisplay();
+        updateSeekBar();
+      }
+    }
+
+    drawTimelinePlayhead();
+    updateTimer = requestAnimationFrame(tick);
+  }
+
+  updateTimer = requestAnimationFrame(tick);
+}
+
+function updateAxisBars() {
+  for (const axis of AXES) {
+    const val = axisValues[axis.id];
+    if (val === undefined) continue;
+    const pct = (val * 100).toFixed(0);
+    const bar = cachedBarEls[axis.id];
+    const valEl = cachedValEls[axis.id];
+    if (bar) bar.style.width = pct + '%';
+    if (valEl) valEl.textContent = pct;
+  }
+}
+
+// ===== HEATMAP ALGORITHM =====
+function speedToColor(speed) {
+  // MultiFunPlayer-style gradient: dark → blue → green → yellow → orange → red → purple
+  const stops = [
+    { s: 0,   r: 30,  g: 30,  b: 50 },   // dark blue-gray
+    { s: 50,  r: 30,  g: 140, b: 60 },    // green
+    { s: 150, r: 200, g: 200, b: 30 },    // yellow
+    { s: 250, r: 240, g: 130, b: 20 },    // orange
+    { s: 400, r: 230, g: 40,  b: 40 },    // red
+    { s: 600, r: 180, g: 50,  b: 200 },   // purple
+  ];
+  if (speed <= stops[0].s) return `rgb(${stops[0].r},${stops[0].g},${stops[0].b})`;
+  if (speed >= stops[stops.length - 1].s) return `rgb(${stops[stops.length - 1].r},${stops[stops.length - 1].g},${stops[stops.length - 1].b})`;
+
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (speed >= stops[i].s && speed <= stops[i + 1].s) {
+      const t = (speed - stops[i].s) / (stops[i + 1].s - stops[i].s);
+      const r = Math.round(stops[i].r + (stops[i + 1].r - stops[i].r) * t);
+      const g = Math.round(stops[i].g + (stops[i + 1].g - stops[i].g) * t);
+      const b = Math.round(stops[i].b + (stops[i + 1].b - stops[i].b) * t);
+      return `rgb(${r},${g},${b})`;
+    }
+  }
+  return `rgb(${stops[stops.length - 1].r},${stops[stops.length - 1].g},${stops[stops.length - 1].b})`;
+}
+
+function generateHeatmap(actions, durationMs, segments) {
+  if (!actions || actions.length < 2 || durationMs <= 0) return null;
+
+  // Single-pass O(N+S) bucketing (same algorithm as inject.js): each action
+  // pair is credited to the segment containing its midpoint.
+  const segmentMs = durationMs / segments;
+  const totalSpeed = new Float64Array(segments);
+  const counts = new Uint32Array(segments);
+
+  for (let j = 1; j < actions.length; j++) {
+    const a = actions[j - 1], b = actions[j];
+    const dt = b.at - a.at;
+    if (dt <= 0) continue;
+    const mid = (a.at + b.at) * 0.5;
+    let idx = Math.floor(mid / segmentMs);
+    if (idx < 0) idx = 0;
+    if (idx >= segments) idx = segments - 1;
+    const distance = Math.abs(b.pos - a.pos);
+    totalSpeed[idx] += (distance / dt) * 1000; // units per second
+    counts[idx]++;
+  }
+
+  const result = [];
+  for (let i = 0; i < segments; i++) {
+    const avgSpeed = counts[i] > 0 ? totalSpeed[i] / counts[i] : 0;
+    result.push({ color: speedToColor(avgSpeed), speed: avgSpeed });
+  }
+
+  return result;
+}
+
+let cachedHeatmap = null;
+let cachedHeatmapKey = '';
+
+function getTimelineHeatmap() {
+  const duration = timingSource.duration || 0;
+  if (duration <= 0) return null;
+
+  // Use L0 (stroke) as primary heatmap source, fallback to first available
+  let primaryAxis = null;
+  for (const axis of AXES) {
+    if (funscripts[axis.id]) { primaryAxis = axis.id; break; }
+  }
+  if (!primaryAxis) return null;
+
+  const key = primaryAxis + '_' + funscripts[primaryAxis].actions.length + '_' + duration.toFixed(2);
+  if (cachedHeatmapKey === key && cachedHeatmap) return cachedHeatmap;
+
+  const segments = Math.min(Math.max(Math.floor(timelineCanvas.width / window.devicePixelRatio), 100), 2000);
+  cachedHeatmap = generateHeatmap(funscripts[primaryAxis].actions, duration * 1000, segments);
+  cachedHeatmapKey = key;
+  return cachedHeatmap;
+}
+
+// ===== TIMELINE VISUALIZATION =====
+let timelineCtx, timelineCanvas;
+let offscreenCanvas, offscreenCtx; // cached base layer
+let offscreenDirty = true; // flag to redraw base
+
+function setupTimeline() {
+  timelineCanvas = document.getElementById('timelineCanvas');
+  timelineCtx = timelineCanvas.getContext('2d');
+
+  const wrap = document.getElementById('timelineWrap');
+
+  function resize() {
+    const rect = wrap.getBoundingClientRect();
+    // Hidden (fill-window view): keep the last size; a 0x0 canvas cannot be drawn.
+    if (rect.width < 1 || rect.height < 1) return;
+    timelineCanvas.width = rect.width * window.devicePixelRatio;
+    timelineCanvas.height = rect.height * window.devicePixelRatio;
+    timelineCtx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    drawTimeline();
+  }
+
+  window.addEventListener('resize', resize);
+  setTimeout(resize, 100);
+
+  // Click to seek on timeline
+  wrap.addEventListener('click', (e) => {
+    if (!timingSource.duration) return;
+    const rect = wrap.getBoundingClientRect();
+    const pct = (e.clientX - rect.left) / rect.width;
+    triggerSeekRamp();
+    timingSource.currentTime = pct * timingSource.duration;
+    updateSeekBar();
+    drawTimelinePlayhead();
+  });
+}
+
+function drawTimeline() {
+  if (!timelineCtx || !timelineCanvas) return;
+  offscreenDirty = true;
+  drawTimelinePlayhead();
+}
+
+function drawTimelinePlayhead() {
+  if (!timelineCtx || !timelineCanvas || !timingSource.duration) return;
+  if (!timelineCanvas.width || !timelineCanvas.height) return;
+  const w = timelineCanvas.width / window.devicePixelRatio;
+  const h = timelineCanvas.height / window.devicePixelRatio;
+
+  // Rebuild offscreen cache only when dirty (funscript/resize change)
+  if (offscreenDirty || !offscreenCanvas) {
+    if (!offscreenCanvas) {
+      offscreenCanvas = document.createElement('canvas');
+      offscreenCtx = offscreenCanvas.getContext('2d');
+    }
+    offscreenCanvas.width = timelineCanvas.width;
+    offscreenCanvas.height = timelineCanvas.height;
+    offscreenCtx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+    drawTimelineBase(offscreenCtx, w, h);
+    offscreenDirty = false;
+  }
+
+  // Blit cached base
+  timelineCtx.setTransform(1, 0, 0, 1, 0, 0);
+  timelineCtx.clearRect(0, 0, timelineCanvas.width, timelineCanvas.height);
+  timelineCtx.drawImage(offscreenCanvas, 0, 0);
+  timelineCtx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+
+  // Draw playhead line
+  const x = (timingSource.currentTime / timingSource.duration) * w;
+  timelineCtx.strokeStyle = '#fff';
+  timelineCtx.lineWidth = 2;
+  timelineCtx.beginPath();
+  timelineCtx.moveTo(x, 0);
+  timelineCtx.lineTo(x, h);
+  timelineCtx.stroke();
+}
+
+// Draw the static base layer (heatmap, grid, axes) onto a given context
+function drawTimelineBase(ctx, w, h) {
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, w, h);
+
+  // Draw heatmap background
+  const heatmap = getTimelineHeatmap();
+  if (heatmap && heatmap.length > 0) {
+    ctx.globalAlpha = 0.45;
+    const segW = w / heatmap.length;
+    for (let i = 0; i < heatmap.length; i++) {
+      ctx.fillStyle = heatmap[i].color;
+      ctx.fillRect(i * segW, 0, segW + 1, h);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const duration = timingSource.duration || 1;
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i <= 10; i++) {
+    const y = (i / 10) * h;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  const interval = duration > 300 ? 60 : duration > 60 ? 10 : 5;
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.font = '10px sans-serif';
+  for (let t = 0; t <= duration; t += interval) {
+    const x = (t / duration) * w;
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    ctx.fillText(formatTime(t), x + 2, h - 3);
+  }
+
+  for (const axis of AXES) {
+    const fs = funscripts[axis.id];
+    if (!fs || !fs.actions || fs.actions.length < 2) continue;
+
+    ctx.strokeStyle = axis.color;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+
+    for (let i = 0; i < fs.actions.length; i++) {
+      const a = fs.actions[i];
+      const x = (a.at / 1000 / duration) * w;
+      const y = h - (a.pos / 100) * h;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ===== SCRIPT-ONLY VISUALIZATION =====
+// Smooth interpolation state for device animation
+const vizSmooth = {};
+
+function drawScriptVisualization() {
+  if (!vizCtx || !vizCanvas || !timingSource) return;
+  const w = vizCanvas.width / window.devicePixelRatio;
+  const h = vizCanvas.height / window.devicePixelRatio;
+  const ctx = vizCtx;
+
+  ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  // Background gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+  bgGrad.addColorStop(0, '#0c0c14');
+  bgGrad.addColorStop(1, '#08080e');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  const currentSec = timingSource.currentTime;
+  const totalDur = timingSource.duration || 1;
+  const timeMs = currentSec * 1000;
+
+  // Get current axis values (raw 0-100)
+  function getSmooth(id) {
+    const raw = funscripts[id] ? getAxisValue(id, timeMs) : 50;
+    if (vizSmooth[id] === undefined) vizSmooth[id] = raw;
+    vizSmooth[id] += (raw - vizSmooth[id]) * 0.3; // smooth lerp
+    return vizSmooth[id];
+  }
+
+  const stroke = getSmooth('L0');    // 0=bottom, 100=top
+  const surge  = getSmooth('L1');    // forward/back
+  const sway   = getSmooth('L2');    // left/right
+  const twist  = getSmooth('R0');    // rotation
+  const roll   = getSmooth('R1');    // roll tilt
+  const pitch  = getSmooth('R2');    // pitch tilt
+  const vibe   = getSmooth('V0');    // vibration intensity
+
+  // ---- Layout: left=3D device, right=waveform ----
+  const deviceW = Math.min(w * 0.38, 280);
+  const waveX = deviceW + 20;
+  const waveW = w - waveX - 10;
+
+  // ========== LEFT: 3D DEVICE ANIMATION ==========
+  const cx = deviceW / 2;
+  const cy = h * 0.48;
+  const deviceH = h * 0.65;
+  const deviceR = Math.min(deviceW * 0.25, 55); // cylinder radius
+  const sleeveH = deviceH * 0.45; // inner sleeve height
+
+  // --- Surge/Sway offset ---
+  const surgeOff = ((surge - 50) / 50) * 15;  // forward/back = slight vertical shift
+  const swayOff = ((sway - 50) / 50) * 20;    // left/right = horizontal shift
+
+  // --- Twist angle ---
+  const twistAngle = ((twist - 50) / 50) * Math.PI * 0.6; // ±108 degrees
+
+  // --- Roll / Pitch tilt ---
+  const rollAngle = ((roll - 50) / 50) * 0.15;
+  const pitchAngle = ((pitch - 50) / 50) * 0.15;
+
+  // --- Stroke position ---
+  const strokePct = stroke / 100; // 0=bottom, 1=top
+  const strokeTravel = deviceH * 0.4;
+  const sleeveY = cy - sleeveH / 2 - (strokePct - 0.5) * strokeTravel + surgeOff;
+
+  ctx.save();
+  ctx.translate(cx + swayOff, cy + surgeOff);
+  ctx.rotate(rollAngle + pitchAngle);
+
+  // --- Outer casing (dark cylinder) ---
+  const casingTop = -deviceH / 2;
+  const casingBot = deviceH / 2;
+  const casingGrad = ctx.createLinearGradient(-deviceR, 0, deviceR, 0);
+  casingGrad.addColorStop(0, '#1a1a2e');
+  casingGrad.addColorStop(0.3, '#2a2a4e');
+  casingGrad.addColorStop(0.5, '#3a3a5e');
+  casingGrad.addColorStop(0.7, '#2a2a4e');
+  casingGrad.addColorStop(1, '#1a1a2e');
+  ctx.fillStyle = casingGrad;
+
+  // Rounded rect for casing
+  const cr = deviceR * 0.3;
+  ctx.beginPath();
+  ctx.moveTo(-deviceR + cr, casingTop);
+  ctx.lineTo(deviceR - cr, casingTop);
+  ctx.quadraticCurveTo(deviceR, casingTop, deviceR, casingTop + cr);
+  ctx.lineTo(deviceR, casingBot - cr);
+  ctx.quadraticCurveTo(deviceR, casingBot, deviceR - cr, casingBot);
+  ctx.lineTo(-deviceR + cr, casingBot);
+  ctx.quadraticCurveTo(-deviceR, casingBot, -deviceR, casingBot - cr);
+  ctx.lineTo(-deviceR, casingTop + cr);
+  ctx.quadraticCurveTo(-deviceR, casingTop, -deviceR + cr, casingTop);
+  ctx.closePath();
+  ctx.fill();
+
+  // Casing border
+  ctx.strokeStyle = '#4a4a6e';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // --- Track marks on casing (horizontal lines) ---
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i < 12; i++) {
+    const y = casingTop + (casingBot - casingTop) * (i / 11);
+    ctx.beginPath(); ctx.moveTo(-deviceR + 5, y); ctx.lineTo(deviceR - 5, y); ctx.stroke();
+  }
+
+  // --- Inner sleeve (moving part) ---
+  const slvTop = sleeveY - cy;
+  const slvBot = slvTop + sleeveH;
+  const slvR = deviceR * 0.82;
+
+  // Twist visualization: offset the gradient based on twist angle
+  const twistShift = Math.sin(twistAngle) * slvR * 0.5;
+  const slvGrad = ctx.createLinearGradient(-slvR + twistShift, 0, slvR + twistShift, 0);
+  slvGrad.addColorStop(0, '#4a3a6e');
+  slvGrad.addColorStop(0.25, '#6366f1');
+  slvGrad.addColorStop(0.5, '#818cf8');
+  slvGrad.addColorStop(0.75, '#6366f1');
+  slvGrad.addColorStop(1, '#4a3a6e');
+  ctx.fillStyle = slvGrad;
+
+  const sr = slvR * 0.25;
+  ctx.beginPath();
+  ctx.moveTo(-slvR + sr, slvTop);
+  ctx.lineTo(slvR - sr, slvTop);
+  ctx.quadraticCurveTo(slvR, slvTop, slvR, slvTop + sr);
+  ctx.lineTo(slvR, slvBot - sr);
+  ctx.quadraticCurveTo(slvR, slvBot, slvR - sr, slvBot);
+  ctx.lineTo(-slvR + sr, slvBot);
+  ctx.quadraticCurveTo(-slvR, slvBot, -slvR, slvBot - sr);
+  ctx.lineTo(-slvR, slvTop + sr);
+  ctx.quadraticCurveTo(-slvR, slvTop, -slvR + sr, slvTop);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sleeve highlight
+  ctx.strokeStyle = 'rgba(129,140,248,0.5)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // --- Twist indicator line on sleeve ---
+  const twistLineX = Math.sin(twistAngle) * slvR * 0.7;
+  const twistLineW = Math.cos(twistAngle) * 2 + 1;
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = twistLineW;
+  ctx.beginPath();
+  ctx.moveTo(twistLineX, slvTop + 8);
+  ctx.lineTo(twistLineX, slvBot - 8);
+  ctx.stroke();
+
+  // --- Vibration effect ---
+  if (funscripts['V0'] && vibe > 5) {
+    const vibeIntensity = (vibe / 100) * 3;
+    const vibeOff = Math.sin(performance.now() * 0.05) * vibeIntensity;
+    ctx.strokeStyle = `rgba(236,72,153,${0.2 + vibe / 200})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(-slvR - 6 + vibeOff, slvTop + 5);
+    ctx.lineTo(-slvR - 6 - vibeOff, slvBot - 5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(slvR + 6 - vibeOff, slvTop + 5);
+    ctx.lineTo(slvR + 6 + vibeOff, slvBot - 5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+
+  // --- Axis value labels below device ---
+  const loadedAxes = AXES.filter(a => funscripts[a.id]);
+  const labelY = h - 8;
+  const labelStartX = 8;
+  ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  let lx = labelStartX;
+  for (const axis of loadedAxes) {
+    const val = Math.round(getSmooth(axis.id));
+    ctx.fillStyle = axis.color;
+    ctx.fillText(axis.id, lx, labelY);
+    lx += ctx.measureText(axis.id).width + 2;
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillText(val, lx, labelY);
+    lx += ctx.measureText(String(val)).width + 10;
+    if (lx > deviceW - 10) break;
+  }
+
+  // ========== RIGHT: SCROLLING WAVEFORM ==========
+  if (waveW < 80) return; // too narrow, skip waveform
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(waveX, 0, waveW, h);
+  ctx.clip();
+
+  // Waveform background
+  ctx.fillStyle = 'rgba(255,255,255,0.02)';
+  ctx.fillRect(waveX, 0, waveW, h);
+
+  const WINDOW_SEC = 10;
+  const PLAYHEAD_PCT = 0.3;
+  const windowStart = currentSec - WINDOW_SEC * PLAYHEAD_PCT;
+  const windowEnd = windowStart + WINDOW_SEC;
+
+  // Grid - horizontal
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 0.5;
+  for (let v = 0; v <= 100; v += 20) {
+    const y = h - (v / 100) * h;
+    ctx.beginPath(); ctx.moveTo(waveX, y); ctx.lineTo(waveX + waveW, y); ctx.stroke();
+  }
+  // Grid - vertical time
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.font = '9px sans-serif';
+  const timeStep = 1;
+  const firstMark = Math.ceil(windowStart / timeStep) * timeStep;
+  for (let t = firstMark; t <= windowEnd; t += timeStep) {
+    const x = waveX + ((t - windowStart) / WINDOW_SEC) * waveW;
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    if (t >= 0) ctx.fillText(formatTime(t), x + 2, h - 4);
+  }
+
+  // Draw waveforms
+  for (const axis of loadedAxes) {
+    const fs = funscripts[axis.id];
+    if (!fs || !fs.actions || fs.actions.length < 2) continue;
+    ctx.strokeStyle = axis.color;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < fs.actions.length; i++) {
+      const a = fs.actions[i];
+      const tSec = a.at / 1000;
+      if (tSec < windowStart - 1) continue;
+      if (tSec > windowEnd + 1) break;
+      const x = waveX + ((tSec - windowStart) / WINDOW_SEC) * waveW;
+      const y = h - (a.pos / 100) * h;
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Playhead
+  const phX = waveX + PLAYHEAD_PCT * waveW;
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(phX, 0); ctx.lineTo(phX, h); ctx.stroke();
+
+  // Current value dots
+  for (const axis of loadedAxes) {
+    const val = getAxisValue(axis.id, timeMs);
+    const y = h - (val / 100) * h;
+    ctx.fillStyle = axis.color;
+    ctx.beginPath(); ctx.arc(phX, y, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Progress bar at very bottom
+  ctx.fillStyle = 'rgba(99,102,241,0.25)';
+  ctx.fillRect(0, h - 2, (currentSec / totalDur) * w, 2);
+  ctx.fillStyle = 'rgba(99,102,241,0.7)';
+  ctx.fillRect(0, h - 2, (currentSec / totalDur) * w, 1);
+}
+
+// ===== RANGE CONTROLLER UI =====
+function buildRangeControls() {
+  const grid = document.getElementById('rangeGrid');
+  grid.innerHTML = '';
+
+  for (const axis of AXES) {
+    const s = axisSettings[axis.id] || { ...DEFAULT_AXIS_SETTINGS };
+    axisSettings[axis.id] = s;
+
+    const el = document.createElement('div');
+    el.className = 'axis-control';
+    el.innerHTML = `
+      <div class="axis-control-header">
+        <span class="axis-control-name" style="color:${axis.color}">${axis.id} - ${axis.name}</span>
+        <div class="axis-control-toggle">
+          <label class="toggle-label"><input type="checkbox" id="inv_${axis.id}" ${s.invert ? 'checked' : ''}> Invert</label>
+        </div>
+      </div>
+      <div class="range-labels"><span>Min: <span id="minVal_${axis.id}">${s.min}</span></span><span>Max: <span id="maxVal_${axis.id}">${s.max}</span></span></div>
+      <div class="dual-range">
+        <div class="dual-range-track"></div>
+        <div class="dual-range-fill" id="fill_${axis.id}"></div>
+        <input type="range" id="min_${axis.id}" min="0" max="100" value="${s.min}">
+        <input type="range" id="max_${axis.id}" min="0" max="100" value="${s.max}">
+      </div>
+      <div class="axis-small-controls">
+        <div class="small-slider-wrap">
+          <span>Spd:</span>
+          <input type="range" id="spd_${axis.id}" min="0.1" max="3.0" step="0.1" value="${s.speed}">
+          <span class="small-val" id="spdVal_${axis.id}">${s.speed.toFixed(1)}x</span>
+        </div>
+        <div class="small-slider-wrap">
+          <span>Ofs:</span>
+          <input type="range" id="ofs_${axis.id}" min="-500" max="500" step="10" value="${s.offset}">
+          <span class="small-val" id="ofsVal_${axis.id}">${s.offset}ms</span>
+        </div>
+      </div>
+    `;
+    grid.appendChild(el);
+
+    // Wire up events
+    const minInput = el.querySelector('#min_' + axis.id);
+    const maxInput = el.querySelector('#max_' + axis.id);
+    const fill = el.querySelector('#fill_' + axis.id);
+
+    function updateFill() {
+      const mn = parseInt(minInput.value);
+      const mx = parseInt(maxInput.value);
+      fill.style.left = mn + '%';
+      fill.style.width = (mx - mn) + '%';
+    }
+    updateFill();
+
+    minInput.addEventListener('input', () => {
+      let mn = parseInt(minInput.value);
+      let mx = parseInt(maxInput.value);
+      if (mn > mx) { minInput.value = mx; mn = mx; }
+      axisSettings[axis.id].min = mn;
+      document.getElementById('minVal_' + axis.id).textContent = mn;
+      updateFill();
+      saveSettings();
+    });
+
+    maxInput.addEventListener('input', () => {
+      let mn = parseInt(minInput.value);
+      let mx = parseInt(maxInput.value);
+      if (mx < mn) { maxInput.value = mn; mx = mn; }
+      axisSettings[axis.id].max = mx;
+      document.getElementById('maxVal_' + axis.id).textContent = mx;
+      updateFill();
+      saveSettings();
+    });
+
+    el.querySelector('#inv_' + axis.id).addEventListener('change', (e) => {
+      axisSettings[axis.id].invert = e.target.checked;
+      saveSettings();
+    });
+
+    el.querySelector('#spd_' + axis.id).addEventListener('input', (e) => {
+      axisSettings[axis.id].speed = parseFloat(e.target.value);
+      document.getElementById('spdVal_' + axis.id).textContent = parseFloat(e.target.value).toFixed(1) + 'x';
+      saveSettings();
+    });
+
+    el.querySelector('#ofs_' + axis.id).addEventListener('input', (e) => {
+      axisSettings[axis.id].offset = parseInt(e.target.value);
+      document.getElementById('ofsVal_' + axis.id).textContent = e.target.value + 'ms';
+      saveSettings();
+    });
+  }
+}
+
+function resetAllSettings() {
+  globalSpeed = 1.0;
+  globalOffset = 0;
+  document.getElementById('globalSpeed').value = 1.0;
+  document.getElementById('globalSpeedVal').textContent = '1.0x';
+  document.getElementById('globalOffset').value = 0;
+  document.getElementById('globalOffsetVal').textContent = '0ms';
+
+  for (const axis of AXES) {
+    axisSettings[axis.id] = { ...DEFAULT_AXIS_SETTINGS };
+  }
+  buildRangeControls();
+  saveSettings();
+}
+
+// ===== PLAYLIST QUEUE =====
+const QUEUE_KEY = 'erodeck_queue';
+let queue = [];
+let currentQueueIndex = -1;
+let isQueueMode = false;
+let queueSidebarOpen = false;
+
+// Startup path only (setupQueue): take whatever is in storage. Later
+// cross-tab changes go through reconcileQueueFromStorage() (helpers below).
+function loadQueue() {
+  let raw = null;
+  try { raw = localStorage.getItem(QUEUE_KEY); } catch(e) {}
+  try {
+    queue = JSON.parse(raw || '[]');
+    if (!Array.isArray(queue)) queue = [];
+  } catch(e) { queue = []; }
+  lastSavedQueueRaw = raw;
+  queueVersion++;
+  renderQueueList();
+  updateQueueBadge();
+}
+
+// Raw writer; throws on QuotaExceeded. Every caller goes through
+// persistQueueState(), which owns the version / reconcile bookkeeping.
+function saveQueueState() {
+  queueVersion++; // any writer counts as a change (persistQueueState bumps again; harmless)
+  const raw = JSON.stringify(queue);
+  localStorage.setItem(QUEUE_KEY, raw);
+  updateQueueBadge();
+  return raw;
+}
+
+function updateQueueBadge() {
+  const badge = document.getElementById('queueBadge');
+  if (badge) {
+    badge.textContent = queue.length;
+    badge.style.display = queue.length > 0 ? 'flex' : 'none';
+  }
+}
+
+// PERF: the queue can hold ~6k rows and this used to rebuild all of them
+// synchronously on every track switch / focus / phone tap (0.8-2 s during
+// which the rAF device loop sent no TCode). Now: nothing is built while the
+// sidebar is closed (it sits off-screen at right:-320px), an unchanged queue
+// only moves the highlight, and a real rebuild lands in small chunks.
+function renderQueueList() {
+  const list = document.getElementById('queueList');
+  if (!list) return;
+  wireQueueListEvents(list);
+  if (!queueSidebarOpen) {
+    queueListDirty = true;
+    return;
+  }
+  if (!queueListDirty && renderedQueueVersion === queueVersion) {
+    syncQueueActiveRow(list);
+    return;
+  }
+  rebuildQueueList(list);
+}
+
+// ---- Shared queue mutation helpers ----------------------------------------
+// WHY: the sidebar buttons and the phone remote (remote-bridge.js) both mutate
+// the queue. Routing every mutation through these globals keeps the
+// currentQueueIndex bookkeeping, persistence, re-render, nav buttons and the
+// remote-state flush in one place, so both paths behave identically.
+
+// Version of the in-memory queue: bumped on every change (persist /
+// reconcile / startup load). remote-bridge.js keys its queueItems snapshot on
+// it instead of hashing every item twice per 250 ms tick, and
+// renderQueueList() uses it to skip the rebuild when only the highlight moved.
+let queueVersion = 0;
+// Cross-tab reconciliation: the desktop library tab also writes erodeck_queue
+// ('Add to queue', a new Shuffle / Play All). lastSavedQueueRaw is the string
+// THIS page last wrote, so anything else in storage came from another tab.
+// queuePersistFailed marks that memory is the only copy (QuotaExceeded): a
+// stale persisted list must then never replace the queue that is playing.
+let lastSavedQueueRaw = null;
+let queuePersistFailed = false;
+// Sidebar list render state (renderQueueList / rebuildQueueList / patches).
+const QUEUE_RENDER_CHUNK = 200;   // rows per task (~10 ms) so the 30 Hz device loop keeps ticking
+let renderedQueueVersion = -1;    // queueVersion the DOM rows currently mirror
+let queueListDirty = false;       // queue changed while the sidebar was closed
+let queueRenderGen = 0;           // cancels a superseded chunked rebuild
+let queueRenderPending = false;   // a chunked rebuild still has rows to append
+let queueRenumberLo = Infinity;   // dirty row range still to renumber after a patch
+let queueRenumberHi = -1;
+let queueRenumberTimer = 0;
+let queueNoticeTimer = null;
+
+// Strict integer index for anything that arrives over the wire or from a
+// dataset string: null / '' / true / [] / 1.5 all coerce through Number()
+// into values that pass a plain range test and then corrupt splice / pointer
+// bookkeeping (queue[1.5] is undefined).
+function toQueueIndex(v, len) {
+  if (typeof v === 'boolean' || v === null || v === '' || Array.isArray(v)) return -1;
+  const n = Number(v);
+  return (Number.isInteger(n) && n >= 0 && n < len) ? n : -1;
+}
+
+// Small transient in-player notice (the phone gets the same text through the
+// remote-bridge notice). Best effort: never throws.
+function showQueueNotice(text) {
+  try {
+    let el = document.getElementById('queueNotice');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'queueNotice';
+      el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2000;'
+        + 'padding:8px 14px;border-radius:8px;background:rgba(20,20,20,0.92);border:1px solid var(--border);'
+        + 'color:var(--text);font-size:13px;pointer-events:none;';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.display = '';
+    if (queueNoticeTimer) clearTimeout(queueNoticeTimer);
+    queueNoticeTimer = setTimeout(() => { el.style.display = 'none'; }, 4000);
+  } catch (e) {}
+}
+
+// saveQueueState() throws on QuotaExceeded for very large queues. Keep playing
+// (the in-memory queue is intact) but make the failure visible, and never
+// leave a persisted queue that differs from the one playing: a reload or a
+// focus reconcile must not silently resurrect the previous list.
+function persistQueueState() {
+  queueVersion++; // the in-memory queue changed even if the write fails
+  try {
+    const raw = saveQueueState();
+    lastSavedQueueRaw = typeof raw === 'string' ? raw : null;
+    queuePersistFailed = false;
+    return true;
+  } catch (e) {
+    console.error('[FunLib] saveQueueState failed (quota?):', e);
+    queuePersistFailed = true;
+    lastSavedQueueRaw = null;
+    try { localStorage.removeItem(QUEUE_KEY); } catch (e2) {}
+    updateQueueBadge();
+    showQueueNotice('Queue too large to save \u2014 it keeps playing but is not persisted');
+    return false;
+  }
+}
+
+// Pull in a queue another tab wrote without clobbering it with our stale copy
+// (runs on focus, on the 'storage' event and before every mutation). Replaces
+// the list and re-locates currentQueueIndex by the playing item's id, so the
+// highlight / Prev / Next / auto-advance keep following the right item.
+function reconcileQueueFromStorage() {
+  if (queuePersistFailed) return false; // memory is ahead of storage, never behind
+  let raw = null;
+  try { raw = localStorage.getItem(QUEUE_KEY); } catch (e) { return false; }
+  if (raw === lastSavedQueueRaw) return false; // nothing but our own write
+  let stored;
+  try { stored = JSON.parse(raw || '[]'); } catch (e) { return false; }
+  if (!Array.isArray(stored)) return false;
+  const playing = (currentQueueIndex >= 0 && queue[currentQueueIndex]) ? queue[currentQueueIndex] : null;
+  queue = stored;
+  lastSavedQueueRaw = raw;
+  queueVersion++;
+  if (playing) {
+    let found = -1;
+    for (let i = 0; i < queue.length; i++) {
+      if (queue[i] && queue[i].id === playing.id) { found = i; break; }
+    }
+    currentQueueIndex = found >= 0 ? found : Math.min(currentQueueIndex, queue.length - 1);
+  } else if (currentQueueIndex >= queue.length) {
+    currentQueueIndex = queue.length - 1;
+  }
+  renderQueueList();
+  updateQueueNavButtons();
+  updateQueueBadge();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+  return true;
+}
+
+// ---- Sidebar list rendering internals ------------------------------------
+// One delegated click listener instead of four per row; the index comes from
+// the row's position, so single-row DOM patches never leave stale indices.
+function wireQueueListEvents(list) {
+  if (list.dataset.wired === '1') return;
+  list.dataset.wired = '1';
+  list.addEventListener('click', onQueueListClick);
+}
+
+function onQueueListClick(e) {
+  const list = e.currentTarget;
+  const row = e.target.closest('.queue-item');
+  if (!row || row.parentNode !== list) return;
+  const idx = Array.prototype.indexOf.call(list.children, row);
+  if (idx < 0) return;
+  const btn = e.target.closest('.queue-item-btn');
+  if (btn) {
+    e.stopPropagation();
+    const action = btn.dataset.action;
+    // Shared helpers: same index bookkeeping as the phone remote.
+    if (action === 'up') moveQueueItem(idx, idx - 1);
+    else if (action === 'down') moveQueueItem(idx, idx + 1);
+    else if (action === 'remove') removeQueueIndex(idx);
+    return;
+  }
+  playQueueItem(idx);
+}
+
+function buildQueueRow(item, index) {
+  const el = document.createElement('div');
+  el.className = 'queue-item' + (index === currentQueueIndex ? ' active' : '');
+  // loading="lazy": a 6k-row list must not fire 6k thumbnail requests at the
+  // single-threaded media server; only rows scrolled into view load.
+  el.innerHTML = `
+      <img class="queue-item-thumb" loading="lazy" decoding="async" src="${item.thumbnailUrl || '/svg/EroDeck_CodeReady.svg'}" alt="">
+      <div class="queue-item-info">
+        <div class="queue-item-title" title="${item.title}">${item.title}</div>
+        <div class="queue-item-index">#${index + 1}</div>
+      </div>
+      <div class="queue-item-actions">
+        <button class="queue-item-btn" data-action="up" data-index="${index}" title="Move up">&#9650;</button>
+        <button class="queue-item-btn" data-action="down" data-index="${index}" title="Move down">&#9660;</button>
+        <button class="queue-item-btn" data-action="remove" data-index="${index}" title="Remove">&#10005;</button>
+      </div>
+    `;
+  return el;
+}
+
+// Move the .active class to currentQueueIndex without touching other rows.
+function syncQueueActiveRow(list) {
+  const prev = list.querySelector('.queue-item.active');
+  const cur = currentQueueIndex >= 0 ? list.children[currentQueueIndex] : null;
+  if (prev && prev !== cur) prev.classList.remove('active');
+  if (cur && cur !== prev && cur.classList.contains('queue-item')) cur.classList.add('active');
+}
+
+// Full rebuild in QUEUE_RENDER_CHUNK-row tasks: the first chunk lands
+// synchronously (the sidebar is never blank), the rest yield to the event
+// loop so the rAF device loop and the phone's reply are not blocked for
+// seconds. A newer rebuild cancels an older one via queueRenderGen.
+function rebuildQueueList(list) {
+  const gen = ++queueRenderGen;
+  queueListDirty = false;
+  renderedQueueVersion = queueVersion;
+  resetQueueRenumber(); // fresh rows carry their own numbers
+  const keepScroll = list.scrollTop;
+  list.innerHTML = '';
+  if (queue.length === 0) {
+    list.innerHTML = '<div class="queue-empty">Queue is empty</div>';
+    queueRenderPending = false;
+    return;
+  }
+  let next = 0;
+  const step = () => {
+    if (gen !== queueRenderGen) return; // superseded
+    const frag = document.createDocumentFragment();
+    const end = Math.min(queue.length, next + QUEUE_RENDER_CHUNK);
+    for (; next < end; next++) frag.appendChild(buildQueueRow(queue[next] || {}, next));
+    list.appendChild(frag);
+    if (next < queue.length) {
+      setTimeout(step, 0);
+    } else {
+      queueRenderPending = false;
+      if (keepScroll) list.scrollTop = keepScroll;
+    }
+  };
+  queueRenderPending = true;
+  step();
+}
+
+// Renumber rows [a..b] ('#n' label + data-index). Labels are derived from
+// the row's position, so writes are idempotent and a persistent dirty range
+// can be drained in QUEUE_RENDER_CHUNK slices: the rows next to the edit are
+// updated synchronously, the thousands below the fold in background tasks
+// (a remove near the top of a 6k list otherwise costs ~60 ms of JS plus a
+// full relayout inside one frame).
+function renumberQueueRows(list, a, b) {
+  queueRenumberLo = Math.min(queueRenumberLo, Math.max(0, a));
+  queueRenumberHi = Math.max(queueRenumberHi, b);
+  renumberQueueRowsStep(list);
+}
+
+function resetQueueRenumber() {
+  queueRenumberLo = Infinity;
+  queueRenumberHi = -1;
+  if (queueRenumberTimer) { clearTimeout(queueRenumberTimer); queueRenumberTimer = 0; }
+}
+
+function renumberQueueRowsStep(list) {
+  if (queueRenumberTimer) { clearTimeout(queueRenumberTimer); queueRenumberTimer = 0; }
+  const n = list.children.length;
+  const end = Math.min(queueRenumberHi, queueRenumberLo + QUEUE_RENDER_CHUNK - 1, n - 1);
+  for (let i = queueRenumberLo; i <= end; i++) {
+    const row = list.children[i];
+    const idxEl = row.querySelector('.queue-item-index');
+    if (idxEl) idxEl.textContent = '#' + (i + 1);
+    const btns = row.querySelectorAll('.queue-item-btn');
+    for (let j = 0; j < btns.length; j++) btns[j].dataset.index = String(i);
+  }
+  queueRenumberLo = end + 1;
+  if (queueRenumberLo <= queueRenumberHi && queueRenumberLo < n) {
+    queueRenumberTimer = setTimeout(() => renumberQueueRowsStep(list), 0);
+  } else {
+    queueRenumberLo = Infinity;
+    queueRenumberHi = -1;
+  }
+}
+
+// True when the DOM rows mirror `queue` exactly, so a single-row patch is
+// valid. Evaluate BEFORE mutating the array.
+function queueListInSync() {
+  const list = document.getElementById('queueList');
+  return !!list && queueSidebarOpen === true && !queueListDirty && !queueRenderPending
+    && renderedQueueVersion === queueVersion && !!list.children && list.children.length === queue.length;
+}
+
+// Single-row patches (move / remove / insert) so a phone ▲▼✕ tap or a
+// desktop button never rebuilds ~6k rows and never resets the scroll position.
+function patchQueueRowMove(from, to) {
+  const list = document.getElementById('queueList');
+  const row = list.children[from];
+  if (!row) return;
+  const ref = to < from ? list.children[to] : (list.children[to + 1] || null);
+  list.insertBefore(row, ref);
+  renumberQueueRows(list, Math.min(from, to), Math.max(from, to));
+  renderedQueueVersion = queueVersion;
+}
+
+function patchQueueRowRemove(idx) {
+  const list = document.getElementById('queueList');
+  const row = list.children[idx];
+  if (row) list.removeChild(row);
+  if (queue.length === 0) list.innerHTML = '<div class="queue-empty">Queue is empty</div>';
+  else renumberQueueRows(list, idx, queue.length - 1);
+  renderedQueueVersion = queueVersion;
+}
+
+function patchQueueRowInsert(idx) {
+  const list = document.getElementById('queueList');
+  list.insertBefore(buildQueueRow(queue[idx], idx), list.children[idx] || null);
+  renumberQueueRows(list, idx + 1, queue.length - 1);
+  renderedQueueVersion = queueVersion;
+}
+
+function setQueueHeaderTitle(text) {
+  const el = document.querySelector('.queue-header-title');
+  if (el) el.textContent = text;
+}
+
+// Replace the shared borrow-donor table: array = store, null = remove,
+// undefined = leave untouched. Also drops the in-memory cache so the next
+// resolveBorrowPool() re-reads the fresh table instead of a stale one.
+function setBorrowDonorTable(donors) {
+  if (typeof donors === 'undefined') return;
+  try {
+    if (Array.isArray(donors) && donors.length) localStorage.setItem('erodeck_borrow_donors', JSON.stringify(donors));
+    else localStorage.removeItem('erodeck_borrow_donors');
+  } catch (e) {
+    console.warn('[FunLib] failed to store borrow donors:', e);
+  }
+  // Install in memory regardless of the write outcome: the queue being loaded
+  // was built against THIS table, so a failed write must not make its items'
+  // borrowRefs resolve against the old stored table (or nothing at all).
+  _borrowDonorTable = (Array.isArray(donors) && donors.length) ? donors : null;
+  _borrowDonorTableLoaded = true;
+}
+
+function refreshQueueUi() {
+  renderQueueList();
+  updateQueueNavButtons();
+  updateQueueBadge();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+}
+
+// Mirror the desktop launch URL (/player/?queue=1[&shuffle=1]) so a reload of
+// a remotely-loaded queue resumes it the same way a desktop-launched one does.
+function syncQueueUrlParams() {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('queue', '1');
+    if (isShuffleMode) url.searchParams.set('shuffle', '1');
+    else url.searchParams.delete('shuffle');
+    url.searchParams.delete('playlist');
+    url.searchParams.delete('id');
+    url.searchParams.delete('video');
+    history.replaceState({}, '', url.toString());
+  } catch (e) {}
+}
+
+// Load a freshly built queue (phone-driven Shuffle / Play All / playlist /
+// library results). opts = { title, shuffle, autoplayIndex (default 0; -1 =
+// don't start), donors (array | null | undefined, see setBorrowDonorTable) }.
+function loadQueueItems(items, opts) {
+  opts = opts || {};
+  queue = Array.isArray(items) ? items.slice() : [];
+  currentQueueIndex = -1;
+  isQueueMode = true;
+  isShuffleMode = !!opts.shuffle;
+  persistQueueState();
+  setBorrowDonorTable(opts.donors);
+  setQueueHeaderTitle((opts.title || 'Queue') + (isShuffleMode ? ' \uD83D\uDD00' : ''));
+  syncQueueUrlParams();
+  // In fill-window mode the list would cover the video; leave it closed.
+  if (viewMode !== 'full') {
+    queueSidebarOpen = true;
+    const sidebar = document.getElementById('queueSidebar');
+    if (sidebar) sidebar.classList.add('open');
+  }
+  renderQueueList();
+  updateQueueNavButtons();
+  updateQueueBadge();
+  const autoplayIndex = typeof opts.autoplayIndex === 'number' ? opts.autoplayIndex : 0;
+  if (autoplayIndex >= 0 && queue.length) {
+    playQueueItem(Math.min(autoplayIndex, queue.length - 1))
+      .catch(e => console.error('[FunLib] playQueueItem error:', e));
+  }
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+  return queue.length;
+}
+
+// Insert (or re-position) one item. position: 'now' | 'next' | 'end'.
+// Idempotent by id: a duplicate 'end' delivery is a no-op, 'next'/'now' move
+// the existing entry to right after the playing item. currentQueueIndex keeps
+// pointing at the same item. Returns the item's index.
+function insertQueueItem(item, position) {
+  if (!item) return -1;
+  reconcileQueueFromStorage();
+  position = (position === 'now' || position === 'next') ? position : 'end';
+  const wasEmpty = queue.length === 0;
+  let existing = -1;
+  if (item.id !== undefined && item.id !== null) {
+    for (let i = 0; i < queue.length; i++) {
+      if (queue[i] && queue[i].id === item.id) { existing = i; break; }
+    }
+  }
+  const canPatch = queueListInSync();
+  let idx;
+  let movedFrom = -1;
+  if (position === 'end') {
+    if (existing >= 0) return existing;
+    queue.push(item);
+    idx = queue.length - 1;
+  } else if (existing >= 0) {
+    if (existing === currentQueueIndex) {
+      idx = existing; // already the playing item; nothing to move
+    } else {
+      const moved = queue.splice(existing, 1)[0];
+      if (existing < currentQueueIndex) currentQueueIndex--; // playing item shifted down
+      idx = currentQueueIndex + 1;
+      queue.splice(idx, 0, moved);
+      movedFrom = existing;
+    }
+  } else {
+    idx = currentQueueIndex + 1; // -1 (nothing playing) -> front of the queue
+    queue.splice(idx, 0, item);
+  }
+  if (wasEmpty) isQueueMode = true;
+  persistQueueState();
+  if (canPatch) {
+    if (movedFrom >= 0) patchQueueRowMove(movedFrom, idx);
+    else if (existing < 0) patchQueueRowInsert(idx);
+    else renderedQueueVersion = queueVersion; // nothing moved
+  }
+  refreshQueueUi();
+  return idx;
+}
+
+function removeQueueIndex(idx) {
+  reconcileQueueFromStorage();
+  idx = toQueueIndex(idx, queue.length);
+  if (idx < 0) return false;
+  const canPatch = queueListInSync();
+  queue.splice(idx, 1);
+  // Same rule as the sidebar X button: the pointer only shifts down when an
+  // earlier item (or itself, when not first) went away.
+  if (currentQueueIndex >= idx && currentQueueIndex > 0) currentQueueIndex--;
+  persistQueueState();
+  if (canPatch) patchQueueRowRemove(idx);
+  refreshQueueUi();
+  return true;
+}
+
+// Move one item to a target index (clamped). For adjacent moves this yields
+// exactly the old up/down button bookkeeping for currentQueueIndex.
+function moveQueueItem(from, to) {
+  reconcileQueueFromStorage();
+  const len = queue.length;
+  from = toQueueIndex(from, len);
+  if (typeof to === 'boolean' || to === null || to === '' || Array.isArray(to)) return false;
+  to = Number(to);
+  if (from < 0 || !isFinite(to)) return false;
+  to = Math.max(0, Math.min(len - 1, Math.round(to)));
+  if (from === to) return false;
+  const canPatch = queueListInSync();
+  const moved = queue.splice(from, 1)[0];
+  queue.splice(to, 0, moved);
+  if (currentQueueIndex === from) currentQueueIndex = to;
+  else if (from < currentQueueIndex && to >= currentQueueIndex) currentQueueIndex--;
+  else if (from > currentQueueIndex && to <= currentQueueIndex) currentQueueIndex++;
+  persistQueueState();
+  if (canPatch) patchQueueRowMove(from, to);
+  refreshQueueUi();
+  return true;
+}
+
+function clearQueue() {
+  queue = [];
+  currentQueueIndex = -1;
+  isShuffleMode = false;
+  setQueueHeaderTitle('Queue');
+  persistQueueState();
+  refreshQueueUi();
+}
+
+// Fisher-Yates over the items after the playing one (everything when nothing
+// is playing) so the current track keeps its slot.
+function shuffleQueueRest() {
+  reconcileQueueFromStorage();
+  const start = currentQueueIndex < 0 ? 0 : currentQueueIndex + 1;
+  if (queue.length - start < 2) return false;
+  const rest = shuffleArray(queue.slice(start));
+  for (let i = 0; i < rest.length; i++) queue[start + i] = rest[i];
+  persistQueueState();
+  refreshQueueUi();
+  return true;
+}
+
+function resetPlayerMode() {
+  cancelSeekSettle(false); // switching tracks - never resume the old item
+  resetVideoWatchdogs();
+  // Stop current playback
+  if (timingSource && !timingSource.paused) {
+    timingSource.pause();
+  }
+
+  // If was script-only or vizMode, restore video element
+  const wrap = document.getElementById('videoWrap');
+  if (isScriptOnly || vizMode) {
+    videoEl.style.display = '';
+    wrap.classList.remove('script-only');
+    if (vizCanvas) {
+      vizCanvas.style.display = 'none';
+    }
+    if (toggleVizMode._resizeHandler) {
+      window.removeEventListener('resize', toggleVizMode._resizeHandler);
+      toggleVizMode._resizeHandler = null;
+    }
+  }
+
+  // Reset flags
+  isScriptOnly = false;
+  vizMode = false;
+  timingSource = videoEl;
+
+  // Reset viz smooth state
+  for (const k in vizSmooth) delete vizSmooth[k];
+
+  // Restore volume controls and viz toggle button
+  document.querySelector('.volume-wrap').style.display = '';
+  document.getElementById('vizToggleBtn').style.display = '';
+  const vizBtn = document.getElementById('vizToggleBtn');
+  if (vizBtn) vizBtn.classList.remove('active');
+
+  // Reset play button
+  document.getElementById('playBtn').innerHTML = '&#9654;';
+}
+
+// Load generation counter: each playQueueItem call bumps it, and any older
+// in-flight run aborts at its next await checkpoint. Without this, the error
+// auto-advance (or a fast double-click on next) lets a stale run write the old
+// item's funscripts/synthesis state into the new item.
+let queueLoadGen = 0;
+
+async function playQueueItem(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;
+  const gen = ++queueLoadGen;
+  currentQueueIndex = index;
+  const item = queue[index];
+
+  // Save previously-active axis IDs before clearing
+  const prevAxes = Object.keys(funscripts);
+
+  // Reset player mode (script-only / viz / video)
+  resetPlayerMode();
+
+  // Reset player state
+  funscripts = {};
+  cachedHeatmap = null;
+  cachedHeatmapKey = '';
+  lastSentValues = {};
+  axisValues = {};
+  // Timeline data is stale until synthesis lands - controllers get a pending
+  // placeholder instead of the half-loaded funscripts (see remote-bridge.js).
+  const releaseSynthPending = beginSynthPending();
+  try {
+
+    // Update title
+    document.getElementById('videoTitle').textContent = item.title || 'FunLib Player';
+
+    // Notify remote controllers immediately so the waveform clears instead of
+    // continuing to show the previous track while new funscripts load.
+    if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+
+    console.log('[FunLib] playQueueItem:', index, 'videoUrl=', item.videoUrl, 'scriptUrl=', item.scriptUrl, 'id=', item.id);
+
+    // Script-only queue item: handle inline
+    if (!item.videoUrl && item.id) {
+      isScriptOnly = true;
+      console.log('[FunLib] Script-only item detected');
+
+      // Load funscripts - prefer stored funscriptLinks, else fetch from API
+      let fLinks = item.funscriptLinks;
+      if (!fLinks) {
+        try {
+          const resp = await fetch('/api/videos/' + encodeURIComponent(item.id) + '/detail');
+          if (resp.ok) {
+            const data = await resp.json();
+            fLinks = data.funscriptLinks || {};
+          }
+        } catch(e) {}
+      }
+      if (!fLinks) fLinks = {};
+      if (gen !== queueLoadGen) return;
+
+      if (Object.keys(fLinks).length > 0) {
+        await loadFunscriptsFromLinks(fLinks, null);
+      } else if (item.scriptUrl) {
+        await loadSingleFunscript(item.scriptUrl, 'L0');
+      }
+      if (gen !== queueLoadGen) return;
+
+      // Compute duration from loaded funscripts
+      let maxDur = 0;
+      for (const axis of AXES) {
+        const fs = funscripts[axis.id];
+        if (fs && fs.actions && fs.actions.length > 0) {
+          const last = fs.actions[fs.actions.length - 1].at / 1000;
+          if (last > maxDur) maxDur = last;
+        }
+      }
+      if (maxDur <= 0) maxDur = 60;
+
+      // Synthesis (Random multi-axis + Blank-fill), re-bakeable from the remote.
+      _synthTargetMs = maxDur * 1000;
+      _synthPool = resolveBorrowPool(item);
+      bfSnapshotOriginal();
+      await applySynthesis();
+      if (gen !== queueLoadGen) return;
+      releaseSynthPending();
+
+      // Create VirtualTimer
+      const vt = new VirtualTimer(maxDur);
+      timingSource = vt;
+
+      // Wire events
+      vt.addEventListener('play', () => {
+        document.getElementById('playBtn').innerHTML = '&#9646;&#9646;';
+        playRampStart = performance.now();
+        rampFromValues = {};
+        for (const axis of AXES) {
+          if (funscripts[axis.id]) {
+            rampFromValues[axis.id] = axisValues[axis.id] !== undefined ? axisValues[axis.id] : 0.5;
+          }
+        }
+        startUpdateLoop();
+      });
+      vt.addEventListener('pause', () => {
+        handlePlaybackPause();
+      });
+      vt.addEventListener('ended', () => {
+        document.getElementById('playBtn').innerHTML = '&#9654;';
+        if (isConnected) sendNeutral();
+        if (isQueueMode && currentQueueIndex >= 0) {
+          if (currentQueueIndex < queue.length - 1) {
+            playQueueItem(currentQueueIndex + 1);
+          } else if (isShuffleMode && queue.length > 0) {
+            shuffleArray(queue);
+            persistQueueState();
+            renderQueueList();
+            playQueueItem(0);
+          }
+        }
+      });
+
+      // Hide video, show visualization canvas
+      videoEl.style.display = 'none';
+      const wrap2 = document.getElementById('videoWrap');
+      wrap2.classList.add('script-only');
+      if (!vizCanvas) {
+        vizCanvas = document.createElement('canvas');
+        vizCanvas.className = 'viz-canvas';
+        wrap2.appendChild(vizCanvas);
+        vizCtx = vizCanvas.getContext('2d');
+      }
+      vizCanvas.style.display = 'block';
+      function resizeViz() {
+        const rect = wrap2.getBoundingClientRect();
+        vizCanvas.width = rect.width * window.devicePixelRatio;
+        vizCanvas.height = rect.height * window.devicePixelRatio;
+        vizCtx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+      }
+      resizeViz();
+      if (toggleVizMode._resizeHandler) {
+        window.removeEventListener('resize', toggleVizMode._resizeHandler);
+      }
+      toggleVizMode._resizeHandler = resizeViz;
+      window.addEventListener('resize', resizeViz);
+
+      // Hide volume controls and viz toggle (always viz in script-only)
+      document.querySelector('.volume-wrap').style.display = 'none';
+      document.getElementById('vizToggleBtn').style.display = 'none';
+
+      // Update duration display
+      document.getElementById('duration').textContent = formatTime(maxDur);
+    } else {
+      // Normal video item
+      console.log('[FunLib] Video item, setting src:', item.videoUrl);
+      videoEl.src = item.videoUrl;
+
+      // Load funscript
+      if (item.scriptUrl) {
+        await loadSingleFunscript(item.scriptUrl, 'L0');
+      }
+      if (gen !== queueLoadGen) return;
+      // Auto-detect multi-axis
+      if (item.videoUrl) {
+        await autoDetectScripts(item.videoUrl);
+      }
+      if (gen !== queueLoadGen) return;
+      // Synthesis (Random multi-axis + Blank-fill), re-bakeable from the remote.
+      // Target length = max(L0 length, video length).
+      let targetMs = l0DurationMs();
+      const vidMs = await waitForVideoDurationMs(4000);
+      if (gen !== queueLoadGen) return;
+      targetMs = Math.max(targetMs, vidMs);
+      if (targetMs <= 0) targetMs = 60000;
+      _synthTargetMs = targetMs;
+      _synthPool = resolveBorrowPool(item);
+      bfSnapshotOriginal();
+      await applySynthesis();
+      if (gen !== queueLoadGen) return;
+      releaseSynthPending();
+    }
+
+    // Reset unused axes to neutral (axes active in previous video but not in new one)
+    const newAxes = Object.keys(funscripts);
+    const removedAxes = prevAxes.filter(a => !newAxes.includes(a));
+    if (isConnected && removedAxes.length > 0) {
+      sendAxesToNeutral(removedAxes);
+    }
+
+    updateScriptInfo();
+    drawTimeline();
+    renderQueueList();
+    updateQueueNavButtons();
+
+    // Flush remote state once track switch completes. For normal video items the
+    // duration may still be 0 here (loadedmetadata not fired yet) so we also push
+    // again from the loadedmetadata handler below.
+    if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+
+    // Record to play history
+    try {
+      const HISTORY_KEY = 'erodeck_play_history';
+      let history = [];
+      try { history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch(e) {}
+      history = history.filter(h => h.id !== item.id);
+      history.unshift({
+        id: item.id, title: item.title || 'Untitled',
+        thumbnailUrl: item.thumbnailUrl || '', timestamp: Date.now()
+      });
+      if (history.length > 500) history = history.slice(0, 500);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    } catch(e) {}
+
+    // Auto-play
+    if (isScriptOnly) {
+      console.log('[FunLib] Auto-playing script-only via VirtualTimer');
+      timingSource.play();
+    } else {
+      console.log('[FunLib] Auto-playing video');
+      videoEl.play().catch(e => {
+        console.warn('[FunLib] Autoplay blocked:', e);
+        // Autoplay policy wants a user gesture - prompt for a click, never auto-mute.
+        if (e && e.name === 'NotAllowedError') {
+          showPlayerOverlay('Click to start playback', () => {
+            videoEl.play().catch(err => console.warn('[FunLib] Play failed:', err));
+          });
+        }
+      });
+    }
+  } finally {
+    // Safety net: covers stale-run early returns and load-phase exceptions so
+    // the pending flag can never stick. No-op if already released above.
+    releaseSynthPending();
+  }
+}
+
+function sendAxesToNeutral(axisIds) {
+  if (!writer || axisIds.length === 0) return;
+  const parts = [];
+  for (const id of axisIds) {
+    parts.push(id + '5000I1000');
+    lastSentValues[id] = 5000;
+    axisValues[id] = 0.5;
+  }
+  const cmd = parts.join(' ') + '\n';
+  const encoder = new TextEncoder();
+  writer.write(encoder.encode(cmd)).catch(() => {});
+}
+
+function setupQueue() {
+  const params = new URLSearchParams(location.search);
+  isQueueMode = params.get('queue') === '1';
+  const playlistId = params.get('playlist');
+  isShuffleMode = params.get('shuffle') === '1';
+
+  // Show playlist name in queue header if applicable
+  if (playlistId) {
+    try {
+      const playlists = JSON.parse(localStorage.getItem('erodeck_playlists') || '[]');
+      const pl = playlists.find(p => p.id === playlistId);
+      if (pl) {
+        document.querySelector('.queue-header-title').textContent = pl.name;
+      }
+    } catch(e) {}
+  }
+
+  // Show shuffle indicator
+  if (isShuffleMode) {
+    const title = document.querySelector('.queue-header-title');
+    title.textContent = (title.textContent || 'Queue') + ' \uD83D\uDD00';
+  }
+
+  // Queue toggle button
+  document.getElementById('queueToggle').addEventListener('click', () => {
+    queueSidebarOpen = !queueSidebarOpen;
+    document.getElementById('queueSidebar').classList.toggle('open', queueSidebarOpen);
+    if (queueSidebarOpen) renderQueueList(); // list rendering is deferred while closed
+  });
+
+  // Close button
+  document.getElementById('closeQueueBtn').addEventListener('click', () => {
+    queueSidebarOpen = false;
+    document.getElementById('queueSidebar').classList.remove('open');
+  });
+
+  // Clear button
+  document.getElementById('clearQueueBtn').addEventListener('click', () => {
+    clearQueue();
+  });
+
+  // Load queue
+  loadQueue();
+  updateQueueNavButtons();
+
+  // If queue mode, open sidebar and start playing
+  if (isQueueMode && queue.length > 0) {
+    if (viewMode !== 'full') {
+      queueSidebarOpen = true;
+      document.getElementById('queueSidebar').classList.add('open');
+    }
+    renderQueueList(); // loadQueue() above ran with the sidebar closed
+    console.log('[FunLib] Queue mode: starting playback, queue length =', queue.length, 'first item =', JSON.stringify(queue[0]));
+    // Start playing first item
+    playQueueItem(0).catch(e => console.error('[FunLib] playQueueItem error:', e));
+  }
+
+  // Sync queue on window focus (in case items were added from main page):
+  // a merge that keeps the playing item, not a blind replace, and a no-op
+  // (one string compare) when storage still holds what we wrote ourselves.
+  window.addEventListener('focus', () => {
+    reconcileQueueFromStorage();
+  });
+  // ... and immediately when the library tab writes it. 'storage' fires only
+  // in OTHER same-origin documents, so our own writes never loop back.
+  window.addEventListener('storage', (e) => {
+    if (e && e.key === QUEUE_KEY) reconcileQueueFromStorage();
+  });
+}
+
+// ===== SETTINGS PERSISTENCE =====
+function saveSettings() {
+  const data = { axisSettings, globalSpeed, globalOffset, volume: playerVolume };
+  localStorage.setItem('erodeck_player_settings', JSON.stringify(data));
+}
+
+// ===== VOLUME =====
+// One entry point for the slider, the keyboard, the phone (set_volume) and the
+// ?volume= param used when the phone launches the player window.
+let playerVolume = 1;
+function setPlayerVolume(v, persist) {
+  v = Number(v);
+  if (!isFinite(v)) return;
+  if (v > 1) v = v / 100;           // accept 0..100 as well as 0..1
+  v = Math.max(0, Math.min(1, v));
+  playerVolume = v;
+  if (videoEl) videoEl.volume = v;
+  const slider = document.getElementById('volumeSlider');
+  if (slider && Number(slider.value) !== v) slider.value = String(v);
+  const icon = document.getElementById('volIcon');
+  if (icon) icon.innerHTML = v === 0 ? '&#128264;' : '&#128266;';
+  if (persist) { try { saveSettings(); } catch (e) {} }
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(false);
+}
+function getPlayerVolume() {
+  return (videoEl && isFinite(videoEl.volume)) ? videoEl.volume : playerVolume;
+}
+// ===== VIEW MODE (fill window) =====
+// 'full' hides the page chrome and lets the video / visualisation fill the
+// browser window (the phone then makes that window fullscreen). Pure CSS, so
+// it works without a user gesture, unlike requestFullscreen(). Toggled by the
+// W key, the ⤢ button, the phone (set_view) or the ?view=full launch param.
+let viewMode = 'normal';
+let fullwindowUiTimer = null;
+function setViewMode(mode, persist) {
+  mode = mode === 'full' ? 'full' : 'normal';
+  viewMode = mode;
+  document.body.classList.toggle('fullwindow', mode === 'full');
+  if (mode === 'full') {
+    revealFullwindowUi();
+  } else {
+    document.body.classList.remove('show-ui');
+    if (fullwindowUiTimer) { clearTimeout(fullwindowUiTimer); fullwindowUiTimer = null; }
+  }
+  const btn = document.getElementById('fillWindowBtn');
+  if (btn) btn.classList.toggle('active', mode === 'full');
+  if (persist) { try { localStorage.setItem('erodeck_view_mode', mode); } catch (e) {} }
+  // Canvases size themselves from their container: re-run the resize handlers.
+  requestAnimationFrame(function() { window.dispatchEvent(new Event('resize')); });
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+}
+function toggleViewMode() { setViewMode(viewMode === 'full' ? 'normal' : 'full', true); }
+function revealFullwindowUi() {
+  if (viewMode !== 'full') return;
+  document.body.classList.add('show-ui');
+  if (fullwindowUiTimer) clearTimeout(fullwindowUiTimer);
+  fullwindowUiTimer = setTimeout(function() {
+    fullwindowUiTimer = null;
+    document.body.classList.remove('show-ui');
+  }, 2500);
+}
+function applyInitialViewMode() {
+  let mode = 'normal';
+  try { if (localStorage.getItem('erodeck_view_mode') === 'full') mode = 'full'; } catch (e) {}
+  try {
+    const p = new URLSearchParams(location.search).get('view');
+    if (p === 'full' || p === 'normal') mode = p;   // explicit for this launch, not persisted
+  } catch (e) {}
+  setViewMode(mode, false);
+  document.addEventListener('mousemove', revealFullwindowUi);
+  const exitBtn = document.getElementById('fullwindowExitBtn');
+  if (exitBtn) exitBtn.addEventListener('click', function() { setViewMode('normal', true); });
+  const fillBtn = document.getElementById('fillWindowBtn');
+  if (fillBtn) fillBtn.addEventListener('click', toggleViewMode);
+}
+
+function applyInitialVolume() {
+  let v = playerVolume;
+  try {
+    const p = new URLSearchParams(location.search).get('volume');
+    if (p !== null && p !== '' && isFinite(Number(p))) v = Number(p);
+  } catch (e) {}
+  setPlayerVolume(v, false);
+}
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem('erodeck_player_settings');
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (data.axisSettings) {
+        for (const axis of AXES) {
+          axisSettings[axis.id] = data.axisSettings[axis.id] || { ...DEFAULT_AXIS_SETTINGS };
+        }
+      }
+      if (typeof data.volume === 'number' && isFinite(data.volume)) {
+        playerVolume = Math.max(0, Math.min(1, data.volume));
+      }
+      if (data.globalSpeed !== undefined) {
+        globalSpeed = data.globalSpeed;
+        document.addEventListener('DOMContentLoaded', () => {
+          document.getElementById('globalSpeed').value = globalSpeed;
+          document.getElementById('globalSpeedVal').textContent = globalSpeed.toFixed(1) + 'x';
+        });
+      }
+      if (data.globalOffset !== undefined) {
+        globalOffset = data.globalOffset;
+        document.addEventListener('DOMContentLoaded', () => {
+          document.getElementById('globalOffset').value = globalOffset;
+          document.getElementById('globalOffsetVal').textContent = globalOffset + 'ms';
+        });
+      }
+    }
+  } catch (e) {
+    console.warn('Failed to load settings:', e);
+  }
+  // Ensure all axes have settings
+  for (const axis of AXES) {
+    if (!axisSettings[axis.id]) axisSettings[axis.id] = { ...DEFAULT_AXIS_SETTINGS };
+  }
+}
+</script>
+<script src="/player/queue-builder.js"></script>
+<script src="/player/remote-bridge.js"></script>
+</body>
+</html>

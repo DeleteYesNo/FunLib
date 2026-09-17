@@ -1,0 +1,57 @@
+# FunLib
+
+Local media library for funscript-scripted videos, with a multi-axis desktop player and a phone remote. Runs as a single Node.js server on Windows; everything stays on your machine.
+
+FunLib started as a fork of [EroDeck 0.2.0](https://gitlab.com/Archon-Dev/erodeck) by archon-dev (MIT). The server, player, remote and library tooling have since been rewritten or added on top of it; the original compiled library UI (`.next/`) is still bundled and credited under the original license. See `LICENSE`.
+
+## What it does
+
+- **Library** — scans your media folders, pairs videos with their funscripts (single- and multi-axis, author variants such as `X (Soft)`, modified axis suffixes such as `.suckManual`), keeps a SQLite index, generates thumbnails, and offers organize / verify / fuzzy-match tools.
+- **Player** (`/player/`) — video or script-only playback, multi-axis TCode output over Web Serial (OSR2 / SR6, including Bluetooth SPP), per-axis range / speed / offset / invert, play queue, playlists, history.
+  - *Random multi-axis*: single-axis scripts borrow secondary axes synthesized from real multi-axis scripts, clocked to the original L0.
+  - *Blank-fill*: idle gaps in L0 are filled with smooth generated motion (several motion motifs).
+- **Phone remote** (`/player/remote.html`) — browse and filter the library, build queues, control playback and every axis, open / position / close the desktop player window, all from a phone on the same LAN.
+
+## Requirements
+
+- Windows 10/11, Node.js 20+ (tested on 24)
+- ffmpeg on PATH for thumbnails (optional)
+- A Chromium browser for the player (Web Serial)
+
+## Run
+
+```
+npm install
+start.bat            # or: node server.js
+```
+
+Open `http://localhost:3000`, add your media folders under Folders, and let the first scan run. Useful environment variables:
+
+| Variable | Effect |
+|---|---|
+| `PORT=3150` | Listen on another port (default 3000, falls back to a free candidate) |
+| `ERODECK_NO_TRAY=1` | No system tray icon, no auto-open browser |
+| `ERODECK_NO_MAINTENANCE=1` | Skip the startup cleanup / scan / link-repair batch |
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `server.js` | HTTP + WebSocket server: media streaming, library DB, scan & funscript matching, organize, thumbnails, remote relay, startup maintenance |
+| `public/player/index.html` | Desktop player |
+| `public/player/inject.js` | Tools sidebar injected into the library page |
+| `public/player/remote.html`, `remote-bridge.js`, `remote-library.js` | Phone remote and its player-side bridge |
+| `public/player/queue-builder.js` | Queue-building logic shared by sidebar and player |
+| `launch-player.ps1` | Opens / positions / closes the player window on request from the phone |
+| `.next/` | Compiled library UI inherited from EroDeck (no sources) |
+| `DEVLOG.md` | Development log: decisions, pitfalls, what to read before touching things |
+
+Personal data (`data/`, `public/thumbnails/`, `backup_*/`) is git-ignored.
+
+## Security note
+
+The server binds to all interfaces so a phone on the LAN can reach it, and the remote has no authentication. Use it only on a trusted network; do not expose the port to the internet.
+
+## License
+
+MIT. Original work Copyright 2025 archon-dev; modifications Copyright 2026 DeleteYesNo.

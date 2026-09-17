@@ -1,0 +1,3085 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>FunLib Remote</title>
+<style>
+:root{
+  --bg:#08111b;
+  --bg2:#0f1a2a;
+  --bg3:#152339;
+  --card:#101a29;
+  --line:rgba(148,163,184,.16);
+  --text:#f8fafc;
+  --muted:#9fb1c8;
+  --accent:#38bdf8;
+  --accent2:#f59e0b;
+  --green:#22c55e;
+  --red:#ef4444;
+  --shadow:0 18px 60px rgba(0,0,0,.34);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;min-height:100%;background:radial-gradient(circle at top,#17314d 0%,#08111b 48%,#050b12 100%);color:var(--text);font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;}
+body{padding:0 14px calc(136px + env(safe-area-inset-bottom));}
+button,input{font:inherit;}
+/* iOS Safari zooms the page when a focused text field is under 16px; keep
+   every text/search input at least 16px (visual size comes from padding). */
+input[type="text"],input[type="search"]{font-size:16px;}
+/* The UA's [hidden] rule loses to any author display:grid/flex — force it so
+   view switching and list toggles can rely on the attribute alone. */
+[hidden]{display:none !important;}
+.shell{max-width:760px;margin:0 auto;display:grid;gap:14px;}
+.view{display:grid;gap:14px;}
+.card{background:linear-gradient(180deg,rgba(15,26,42,.9),rgba(10,18,30,.92));border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow);}
+.join-card,.status-card,.timeline-card,.mini-card,.slider-card,.queue-card,.axes-card,.loop-card{padding:16px;}
+.eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;}
+.join-title{font-size:24px;font-weight:800;letter-spacing:.02em;}
+.join-subtitle{font-size:13px;line-height:1.6;color:var(--muted);margin-top:6px;}
+.join-row{display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:14px;}
+input.code-input{width:100%;border:none;border-radius:18px;background:rgba(2,6,23,.55);color:var(--text);padding:15px 16px;font-size:20px;letter-spacing:.18em;text-transform:uppercase;text-align:center;}
+.primary-btn,.secondary-btn,.ghost-btn,.transport-btn,.queue-item{border:none;cursor:pointer;border-radius:18px;transition:transform .15s ease,opacity .15s ease,background .15s ease,border-color .15s ease;}
+.primary-btn:active,.secondary-btn:active,.ghost-btn:active,.transport-btn:active,.queue-item:active{transform:translateY(1px) scale(.99);}
+.primary-btn{padding:0 18px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111b;font-weight:800;}
+.secondary-btn{padding:12px 14px;background:rgba(15,23,42,.75);color:var(--text);border:1px solid var(--line);}
+.ghost-btn{padding:12px 14px;background:rgba(8,47,73,.38);color:#bfdbfe;border:1px solid rgba(56,189,248,.18);}
+.status-top,.section-head,.timeline-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.status-stack{display:grid;gap:6px;}
+.status-title{font-size:22px;font-weight:800;line-height:1.25;}
+.status-meta{display:flex;gap:8px;flex-wrap:wrap;}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(15,23,42,.72);border:1px solid var(--line);}
+.pill-dot{width:9px;height:9px;border-radius:50%;background:var(--red);}
+.pill-dot.online{background:var(--green);}
+.session-chip{padding:10px 14px;border-radius:18px;background:rgba(8,47,73,.42);border:1px solid rgba(56,189,248,.18);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;}
+.time-grid{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;}
+.time-label{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;}
+.seek-slider,.slider,.axis-range{width:100%;accent-color:var(--accent);}
+.timeline-sub{font-size:13px;color:var(--muted);line-height:1.5;}
+.timeline-shell{position:relative;margin-top:14px;border-radius:20px;overflow:hidden;border:1px solid rgba(148,163,184,.14);background:#0a1220;}
+.timeline-canvas{display:block;width:100%;height:180px;touch-action:pan-y;}
+.timeline-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6;background:linear-gradient(180deg,rgba(8,17,27,.78),rgba(8,17,27,.92));}
+.timeline-legend{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;margin-top:12px;padding-bottom:2px;}
+.legend-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;background:rgba(15,23,42,.72);border:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap;}
+.legend-swatch{width:10px;height:10px;border-radius:50%;}
+.loop-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px;}
+.loop-btn{min-height:54px;background:rgba(15,23,42,.82);border:1px solid var(--line);color:var(--text);font-size:14px;font-weight:700;border-radius:18px;cursor:pointer;transition:transform .15s ease,background .15s ease,border-color .15s ease;}
+.loop-btn:active{transform:translateY(1px) scale(.99);}
+.loop-btn.is-on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111b;border-color:transparent;}
+.loop-btn:disabled{opacity:.42;cursor:not-allowed;}
+.loop-readout{margin-top:12px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.loop-readout strong{color:#fde68a;font-weight:700;}
+.transport-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;}
+.transport-btn{min-height:64px;background:rgba(15,23,42,.82);border:1px solid var(--line);color:var(--text);font-size:15px;font-weight:800;}
+.transport-btn.play{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111b;}
+.transport-btn:disabled{opacity:.38;cursor:not-allowed;}
+.mini-title{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;}
+.mini-value{font-size:28px;font-weight:800;line-height:1;}
+.mini-sub{margin-top:6px;color:var(--muted);font-size:13px;line-height:1.5;}
+.actions-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;}
+.slider-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;}
+.slider-label{font-size:15px;font-weight:700;}
+.slider-value{font-size:16px;font-weight:800;color:#fde68a;}
+.section-title{font-size:18px;font-weight:800;}
+.section-sub{font-size:13px;color:var(--muted);line-height:1.5;}
+/* Block container + content-visibility. As a grid, a 6k-row list re-ran track
+   sizing over every child on any change (~30 ms per move, ~200 ms per renumber
+   on desktop); block layout with off-screen rows skipped costs ~8 ms. The
+   intrinsic fallback is the row's content box (56px); `auto` keeps the real
+   size once a row has rendered (engines without `auto` drop that declaration
+   and keep the plain one). */
+.queue-list{display:block;margin-top:14px;max-height:60vh;overflow:auto;padding-right:2px;}
+.queue-list .queue-item{margin-bottom:10px;content-visibility:auto;contain-intrinsic-size:56px;contain-intrinsic-size:auto 56px;}
+.queue-list .queue-item:last-child{margin-bottom:0;}
+.queue-item{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;align-items:center;padding:10px;background:rgba(15,23,42,.62);border:1px solid var(--line);color:var(--text);text-align:left;font:inherit;}
+.queue-item:focus-visible{outline:2px solid rgba(56,189,248,.6);outline-offset:1px;}
+/* Row footer under the full-width title: #n/badge left, the move/remove buttons
+   right. As a third grid column the buttons left the title only ~88px at 360px. */
+.queue-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;}
+.queue-actions{display:flex;gap:4px;align-items:center;flex:0 0 auto;}
+.queue-act{width:30px;height:34px;padding:0;border-radius:10px;border:1px solid var(--line);background:rgba(2,6,23,.55);color:var(--text);font-size:12px;font-weight:800;cursor:pointer;}
+.queue-act:disabled{opacity:.28;cursor:default;}
+.queue-act.danger{color:#fca5a5;}
+.queue-head-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;}
+.queue-head-actions .loop-btn{min-height:44px;font-size:13px;}
+.queue-item:hover{background:rgba(22,35,57,.92);border-color:rgba(56,189,248,.26);}
+.queue-item.active{border-color:rgba(56,189,248,.42);box-shadow:inset 0 0 0 1px rgba(56,189,248,.18);}
+.queue-thumb{width:84px;height:52px;border-radius:12px;object-fit:cover;background:#0f172a;}
+.queue-main{min-width:0;}
+.queue-name{font-size:14px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.queue-meta{min-width:0;flex:1 1 auto;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.queue-index{font-size:12px;font-weight:800;color:#cbd5e1;white-space:nowrap;}
+.queue-badge{padding:4px 8px;border-radius:999px;background:rgba(8,47,73,.5);color:#bfdbfe;}
+.queue-empty{padding:18px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6;border:1px dashed rgba(148,163,184,.18);border-radius:18px;margin-top:14px;}
+.axes-head{margin-bottom:12px;}
+.axis-list{display:grid;gap:10px;}
+.axis-item{border:1px solid var(--line);border-radius:18px;background:rgba(15,23,42,.62);overflow:hidden;}
+.axis-item[open]{border-color:rgba(56,189,248,.28);}
+.axis-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;cursor:pointer;}
+.axis-summary::-webkit-details-marker{display:none;}
+.axis-name{display:flex;align-items:center;gap:10px;font-weight:700;}
+.axis-tag{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:rgba(2,6,23,.52);color:var(--muted);}
+.axis-tag.loaded{background:rgba(34,197,94,.16);color:#bbf7d0;}
+.axis-live{font-size:13px;color:#fde68a;font-weight:800;}
+.axis-body{padding:0 16px 16px;display:grid;gap:12px;}
+.axis-row{display:grid;gap:6px;}
+.axis-row-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted);}
+.axis-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;color:var(--text);}
+.hint{font-size:12px;line-height:1.6;color:var(--muted);margin-top:12px;}
+.join-collapsed{display:none;width:100%;align-items:center;gap:10px;padding:0;background:none;border:none;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;}
+.join-collapsed-hint{margin-left:auto;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;}
+.join-card.collapsed{padding:13px 16px;}
+.join-card.collapsed .join-collapsed{display:flex;}
+.join-card.collapsed .eyebrow,.join-card.collapsed .join-title,.join-card.collapsed .join-subtitle,.join-card.collapsed .join-row{display:none;}
+.join-card.collapsed .player-pick-head,.join-card.collapsed .player-list,.join-card.collapsed .player-list-empty{display:none;}
+.player-pick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;}
+.player-pick-label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);}
+.player-pick-refresh{background:none;border:1px solid var(--line);color:#bfdbfe;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px;}
+.player-list{display:grid;gap:8px;margin-top:10px;}
+.player-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;min-height:58px;padding:11px 14px;border-radius:16px;background:rgba(15,23,42,.62);border:1px solid var(--line);color:var(--text);text-align:left;cursor:pointer;}
+.player-row:active{transform:translateY(1px) scale(.99);}
+.player-row.active{border-color:rgba(56,189,248,.42);box-shadow:inset 0 0 0 1px rgba(56,189,248,.18);}
+.player-row-title{font-size:14px;font-weight:700;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.player-row-sub{font-size:12px;color:var(--muted);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.player-row-code{font-size:11px;font-weight:800;letter-spacing:.12em;color:#bfdbfe;white-space:nowrap;}
+.player-list-empty{margin-top:10px;padding:12px;font-size:13px;line-height:1.5;color:var(--muted);text-align:center;border:1px dashed rgba(148,163,184,.18);border-radius:16px;}
+.launch-row{display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:12px;}
+.launch-btn{min-height:52px;}
+.secondary-btn.is-on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111b;border-color:transparent;}
+.launch-status{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.5;}
+.join-card.collapsed .launch-row,.join-card.collapsed .launch-status{display:none;}
+.primary-btn:disabled,.secondary-btn:disabled,.ghost-btn:disabled{opacity:.5;cursor:not-allowed;}
+.control-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(10,18,30,.92),rgba(5,11,18,.97));border-top:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}
+.control-bar-inner{max-width:760px;margin:0 auto;display:grid;gap:10px;}
+/* ---- Sticky tab bar (Player | Library | Queue) ---- */
+.tabs{position:sticky;top:0;z-index:20;margin:0 -14px 14px;padding:calc(10px + env(safe-area-inset-top)) 14px 8px;background:linear-gradient(180deg,rgba(5,11,18,.97),rgba(10,18,30,.9));border-bottom:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}
+.tabs-inner{max-width:760px;margin:0 auto;display:grid;gap:8px;}
+.tab-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px;border-radius:18px;background:rgba(2,6,23,.55);border:1px solid var(--line);}
+.tab-btn{min-height:44px;border:none;border-radius:14px;background:transparent;color:var(--muted);font-size:14px;font-weight:800;cursor:pointer;transition:background .15s ease,color .15s ease;}
+.tab-btn.is-active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111b;}
+.now-mini{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;padding:0 6px;border:none;background:none;color:var(--muted);font-size:13px;text-align:left;cursor:pointer;}
+.now-mini-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--muted);}
+.now-mini.is-playing .now-mini-dot{background:var(--green);}
+.now-mini-title{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:700;}
+.now-mini-time{flex:0 0 auto;font-variant-numeric:tabular-nums;}
+/* ---- Library view ---- */
+.lib-toolbar{display:grid;gap:10px;}
+.lib-search{width:100%;border:1px solid var(--line);border-radius:18px;background:rgba(2,6,23,.55);color:var(--text);padding:13px 16px;font-size:16px;-webkit-appearance:none;appearance:none;}
+.lib-search:focus{outline:none;border-color:rgba(56,189,248,.5);}
+.lib-tool-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.lib-tool-btn{min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;border-radius:16px;background:rgba(15,23,42,.82);border:1px solid var(--line);color:var(--text);font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden;}
+.lib-tool-btn .badge{min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--accent);color:#07111b;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;}
+.lib-tool-btn .badge:empty{display:none;}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+.chips::-webkit-scrollbar{display:none;}
+.chips:empty{display:none;}
+.chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;background:rgba(8,47,73,.5);border:1px solid rgba(56,189,248,.24);color:#bfdbfe;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.chip .x{opacity:.7;font-weight:800;}
+.lib-actions{display:grid;gap:10px;}
+.lib-actions-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.lib-primary{min-height:54px;border:none;border-radius:18px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111b;font-size:15px;font-weight:800;cursor:pointer;}
+.lib-primary:disabled,.lib-tool-btn:disabled{opacity:.45;cursor:not-allowed;}
+.lib-result{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted);}
+.lib-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.lib-card{position:relative;display:block;width:100%;padding:0;background:rgba(15,23,42,.62);border:1px solid var(--line);border-radius:18px;overflow:hidden;color:var(--text);text-align:left;cursor:pointer;font:inherit;}
+.lib-card:active{transform:translateY(1px) scale(.99);}
+.lib-card.is-playing{border-color:rgba(56,189,248,.65);box-shadow:0 0 0 2px rgba(56,189,248,.25);}
+.lib-thumb-wrap{position:relative;width:100%;padding-top:56.25%;background:#0f172a;overflow:hidden;}
+.lib-thumb{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;}
+.lib-ov{position:absolute;padding:3px 7px;border-radius:8px;font-size:11px;font-weight:800;background:rgba(2,6,23,.74);color:#e2e8f0;letter-spacing:.02em;line-height:1.3;}
+.lib-ov.axes{top:6px;left:6px;}
+.lib-ov.axes.multi{color:#bbf7d0;}
+.lib-ov.axes.none{color:#fca5a5;}
+.lib-ov.star{top:6px;right:6px;color:#fde68a;}
+.lib-ov.dur{bottom:6px;right:6px;font-variant-numeric:tabular-nums;}
+.lib-ov.so{bottom:6px;left:6px;color:#bfdbfe;}
+.lib-body{padding:8px 10px 10px;}
+.lib-title{font-size:13px;font-weight:700;line-height:1.35;min-height:35px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;}
+.lib-sub{margin-top:4px;font-size:11px;color:var(--muted);}
+.lib-foot{display:grid;gap:10px;}
+.lib-more{min-height:50px;}
+.lib-error{display:grid;gap:10px;padding:14px;border:1px solid rgba(239,68,68,.4);border-radius:18px;background:rgba(127,29,29,.25);color:#fecaca;font-size:13px;line-height:1.5;}
+.lib-sentinel{height:1px;}
+.lib-empty{padding:24px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6;border:1px dashed rgba(148,163,184,.18);border-radius:18px;}
+.lib-loading{text-align:center;color:var(--muted);font-size:13px;padding:8px;}
+/* ---- Playlists / History / Playback options (Queue view) ---- */
+.pl-card,.hist-card,.opt-card{padding:16px;}
+.pl-list,.hist-list{display:grid;gap:8px;margin-top:12px;}
+.pl-row,.hist-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;width:100%;min-height:52px;padding:10px 14px;border-radius:16px;background:rgba(15,23,42,.62);border:1px solid var(--line);color:var(--text);text-align:left;cursor:pointer;font:inherit;}
+.hist-row{grid-template-columns:64px 1fr;}
+.hist-thumb{width:64px;height:40px;border-radius:10px;object-fit:cover;background:#0f172a;}
+.pl-name,.hist-name{font-size:14px;font-weight:700;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.pl-sub,.hist-sub{margin-top:2px;font-size:12px;color:var(--muted);}
+.pl-count{padding:4px 8px;border-radius:999px;background:rgba(8,47,73,.5);color:#bfdbfe;font-size:12px;font-weight:800;white-space:nowrap;}
+.card-empty{margin-top:12px;padding:16px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6;border:1px dashed rgba(148,163,184,.18);border-radius:18px;}
+.head-btn{flex:0 0 auto;min-height:40px;padding:0 14px;border-radius:14px;background:rgba(8,47,73,.38);border:1px solid rgba(56,189,248,.18);color:#bfdbfe;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.head-btn:disabled{opacity:.4;cursor:not-allowed;}
+.opt-label{margin:14px 0 8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);}
+.opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.opt-grid .loop-btn,.opt-row .loop-btn{min-height:48px;font-size:13px;padding:0 8px;}
+.opt-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.opt-summary{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:52px;padding:12px 14px;border-radius:16px;background:rgba(15,23,42,.62);border:1px solid var(--line);color:var(--text);text-align:left;cursor:pointer;font:inherit;font-weight:700;}
+.opt-summary .opt-val{color:var(--muted);font-weight:600;font-size:13px;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* ---- Bottom sheet ---- */
+.sheet{position:fixed;top:0;left:0;right:0;bottom:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;background:rgba(2,6,23,.62);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);touch-action:none;}
+.sheet-panel{width:100%;max-width:760px;max-height:82vh;display:flex;flex-direction:column;background:linear-gradient(180deg,#152339,#0f1a2a);border:1px solid var(--line);border-bottom:none;border-radius:24px 24px 0 0;box-shadow:var(--shadow);padding-bottom:env(safe-area-inset-bottom);animation:sheetUp .18s ease;overscroll-behavior:contain;}
+@keyframes sheetUp{from{transform:translateY(24px);opacity:.6;}to{transform:none;opacity:1;}}
+.sheet-head{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px;padding:12px 10px 8px;}
+.sheet-head-btn{width:44px;height:44px;border:none;border-radius:14px;background:rgba(2,6,23,.45);color:var(--text);font-size:18px;font-weight:800;cursor:pointer;}
+.sheet-head-btn.is-hidden{visibility:hidden;}
+.sheet-title{font-size:16px;font-weight:800;text-align:center;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.sheet-sub{margin-top:2px;font-size:12px;color:var(--muted);text-align:center;}
+.sheet-list{overflow:auto;padding:4px 10px 10px;display:grid;gap:6px;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;}
+/* While a sheet is open only .sheet-list may pan; the page underneath must not
+   move (Chrome chains a pan from a non-scrollable/at-edge list to the document). */
+html.sheet-open,html.sheet-open body{overflow:hidden;}
+.sheet-item{display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 12px;border-radius:16px;background:rgba(15,23,42,.62);border:1px solid var(--line);color:var(--text);text-align:left;cursor:pointer;font-size:15px;font-weight:700;}
+.sheet-item.no-icon{grid-template-columns:1fr auto;}
+.sheet-item .ic{font-size:18px;text-align:center;}
+.sheet-item .lb{min-width:0;overflow:hidden;}
+.sheet-item .sb{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--muted);white-space:normal;}
+.sheet-item .ck{font-size:14px;font-weight:800;color:var(--accent);}
+.sheet-item.is-active{border-color:rgba(56,189,248,.5);background:rgba(8,47,73,.5);}
+.sheet-item.is-disabled{opacity:.45;cursor:not-allowed;}
+.sheet-item.is-static{cursor:default;background:rgba(15,23,42,.35);}
+.sheet-item-x{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:rgba(2,6,23,.55);color:#fca5a5;font-size:14px;font-weight:800;cursor:pointer;}
+.sheet-sep{height:1px;margin:6px 4px;background:var(--line);}
+.sheet-foot{display:grid;gap:8px;padding:8px 10px 12px;border-top:1px solid var(--line);}
+.sheet-foot-hint{font-size:12px;color:var(--muted);text-align:center;line-height:1.5;}
+.sheet-foot-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;}
+.sheet-foot-row .loop-btn{min-height:48px;font-size:13px;padding:0 6px;}
+/* ---- Toast ---- */
+.toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));z-index:60;max-width:calc(100% - 28px);padding:12px 16px;border-radius:16px;background:rgba(15,26,42,.97);border:1px solid rgba(56,189,248,.3);box-shadow:var(--shadow);color:var(--text);font-size:14px;font-weight:700;line-height:1.4;opacity:0;pointer-events:none;transform:translateX(-50%) translateY(8px);transition:opacity .18s ease,transform .18s ease;}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+@media (min-width:640px){
+  .lib-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+@media (max-width:640px){
+  .join-row,.actions-row{grid-template-columns:1fr;}
+  .transport-btn{min-height:56px;font-size:14px;}
+  .queue-item{grid-template-columns:68px minmax(0,1fr);gap:10px;}
+  .queue-thumb{width:68px;height:44px;}
+  .queue-name{font-size:13px;}
+  .status-top,.timeline-head{flex-direction:column;}
+}
+</style>
+</head>
+<body>
+<!-- Sticky tab bar: Player | Library | Queue. The fixed .control-bar below
+     stays on every view; the now-playing line shows on non-player views. -->
+<div class="tabs" id="tabs">
+  <div class="tabs-inner">
+    <div class="tab-row" role="tablist">
+      <button class="tab-btn is-active" type="button" data-view="player" role="tab">Player</button>
+      <button class="tab-btn" type="button" data-view="library" role="tab">Library</button>
+      <button class="tab-btn" type="button" data-view="queue" role="tab">Queue</button>
+    </div>
+    <button class="now-mini" id="nowPlayingMini" type="button" hidden>
+      <span class="now-mini-dot"></span>
+      <span class="now-mini-title" id="nowPlayingMiniTitle">Waiting for player</span>
+      <span class="now-mini-time" id="nowPlayingMiniTime"></span>
+    </button>
+  </div>
+</div>
+<div class="shell">
+<div class="view" id="viewPlayer">
+  <section class="card join-card" id="joinCard">
+    <button id="joinCollapsedRow" class="join-collapsed" type="button">
+      <span class="pill-dot online"></span>
+      <span id="joinCollapsedText">Connected</span>
+      <span class="join-collapsed-hint">Change</span>
+    </button>
+    <div class="eyebrow">Remote Pairing</div>
+    <div class="join-title">Phone Controller</div>
+    <div class="join-subtitle">Pick a player that is open on this network. Scanning the QR or typing its code still works.</div>
+    <div class="player-pick-head"><span class="player-pick-label">Players online</span><button id="playerRefreshBtn" class="player-pick-refresh" type="button">Refresh</button></div>
+    <div id="playerList" class="player-list" hidden></div>
+    <div id="playerListEmpty" class="player-list-empty">Looking for players on this network…</div>
+    <div class="launch-row">
+      <button id="launchPlayerBtn" class="primary-btn launch-btn" type="button">Open player on the PC</button>
+      <button id="launchOptionsBtn" class="secondary-btn" type="button">Options</button>
+    </div>
+    <div id="launchStatus" class="launch-status" hidden></div>
+    <div class="join-row">
+      <input id="sessionInput" class="code-input" type="text" maxlength="12" placeholder="AB12CD34" autocomplete="off" spellcheck="false">
+      <button id="joinBtn" class="primary-btn" type="button">Join</button>
+    </div>
+  </section>
+
+  <section class="card status-card">
+    <div class="status-top">
+      <div class="status-stack">
+        <div class="status-title" id="titleText">Waiting for player</div>
+        <div class="status-meta">
+          <div class="pill"><span class="pill-dot" id="socketDot"></span><span id="socketLabel">Connecting</span></div>
+          <div class="pill"><span class="pill-dot" id="playerDot"></span><span id="playerLabel">Waiting for player</span></div>
+        </div>
+      </div>
+      <div class="session-chip" id="sessionChip">No Session</div>
+    </div>
+  </section>
+
+  <section class="card timeline-card">
+    <div class="timeline-head">
+      <div>
+        <div class="section-title">Timeline</div>
+        <div class="timeline-sub" id="timelineSub">Tap the timeline to seek. The graph follows the currently loaded script axes.</div>
+      </div>
+    </div>
+    <div class="timeline-shell" id="timelineShell">
+      <canvas id="timelineCanvas" class="timeline-canvas"></canvas>
+      <div id="timelineEmpty" class="timeline-empty">Waiting for a loaded script timeline.</div>
+    </div>
+    <div id="timelineLegend" class="timeline-legend"></div>
+  </section>
+
+  <section class="card slider-card">
+    <div class="slider-head">
+      <div class="slider-label">Main Speed</div>
+      <div class="slider-value" id="speedValue">1.0x</div>
+    </div>
+    <input id="speedInput" class="slider" type="range" min="0.1" max="3" step="0.1" value="1">
+    <div class="slider-head" style="margin-top:16px;">
+      <div class="slider-label">Global Offset</div>
+      <div class="slider-value" id="offsetValue">0 ms</div>
+    </div>
+    <input id="offsetInput" class="slider" type="range" min="-500" max="500" step="10" value="0">
+  </section>
+
+  <section class="card axes-card">
+    <div class="axes-head">
+      <div class="section-title">Axis Detail</div>
+      <div class="section-sub" id="axesSubtitle">Tap a row to fine-tune min, max, speed, offset, and invert.</div>
+    </div>
+    <div id="axisList" class="axis-list"></div>
+    <div class="hint">If the player is not paired yet, the device connect button may fail until the desktop browser grants serial access once.</div>
+  </section>
+
+  <section class="card loop-card">
+    <div class="section-head">
+      <div>
+        <div class="section-title">Loop</div>
+        <div class="section-sub" id="loopSub">Repeat the whole video, or drag on the timeline to loop a range.</div>
+      </div>
+    </div>
+    <div class="loop-row">
+      <button id="repeatAllBtn" class="loop-btn" type="button">Repeat All</button>
+      <button id="rangeModeBtn" class="loop-btn" type="button">Select Range</button>
+      <button id="clearRangeBtn" class="loop-btn" type="button">Clear Range</button>
+    </div>
+    <div class="loop-readout" id="loopReadout">No range selected.</div>
+  </section>
+
+  <section class="card synth-card">
+    <div class="section-head">
+      <div>
+        <div class="section-title">Synthesis</div>
+        <div class="section-sub">Random multi-axis where L0 strokes · Blank-fill (L0 + Twist) where it's idle. Toggles re-bake the current item.</div>
+      </div>
+    </div>
+    <div class="loop-row">
+      <button id="borrowBtn" class="loop-btn" type="button">Random multi-axis</button>
+      <button id="blankFillBtn" class="loop-btn" type="button">Blank-fill</button>
+    </div>
+    <div class="loop-readout" id="synthReadout">&nbsp;</div>
+  </section>
+
+  <section class="card mini-card">
+    <div class="mini-title">Device</div>
+    <div class="mini-value" id="deviceStateValue">Offline</div>
+    <div class="mini-sub" id="deviceStateSub">Pair on desktop first, then connect here.</div>
+    <div class="actions-row">
+      <button id="deviceBtn" class="secondary-btn" type="button">Connect SR6</button>
+      <button id="resetBtn" class="ghost-btn" type="button">Reset Range</button>
+    </div>
+  </section>
+
+  <section class="card mini-card" id="desktopCard">
+    <div class="mini-title">Desktop player</div>
+    <div class="slider-head" style="margin-top:4px;">
+      <div class="slider-label">Volume</div>
+      <div class="slider-value" id="volumeValue">100%</div>
+    </div>
+    <input id="volumeInput" class="slider" type="range" min="0" max="100" step="1" value="100">
+    <div class="mini-sub">Open the player window on this PC, or move the open one to another screen.</div>
+    <div class="actions-row">
+      <button id="desktopLaunchBtn" class="secondary-btn" type="button">Open player</button>
+      <button id="desktopWindowBtn" class="ghost-btn" type="button">Screen &amp; window…</button>
+    </div>
+    <div class="actions-row" style="margin-top:10px;">
+      <button id="desktopFillBtn" class="secondary-btn" type="button">Fill window</button>
+      <button id="desktopCloseBtn" class="ghost-btn" type="button">Close player window</button>
+    </div>
+  </section>
+</div><!-- /viewPlayer -->
+
+<!-- Library view: the skeleton lives here (ids are bound by remote-library.js)
+     so the CSS and the markup stay in one place. -->
+<div class="view" id="viewLibrary" hidden>
+  <section class="card queue-card">
+    <div class="lib-toolbar">
+      <input id="libSearch" class="lib-search" type="search" placeholder="Search titles…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <div class="lib-tool-row">
+        <button id="libSortBtn" class="lib-tool-btn" type="button">Sort ▾</button>
+        <button id="libFilterBtn" class="lib-tool-btn" type="button"><span>Filters ▾</span><span class="badge" id="libFilterBadge"></span></button>
+      </div>
+      <div id="libChips" class="chips"></div>
+    </div>
+    <div class="lib-actions" style="margin-top:12px;">
+      <button id="libPlayResultsBtn" class="lib-primary" type="button">▶ Play results</button>
+      <div class="lib-actions-row">
+        <button id="libShuffleBtn" class="lib-tool-btn" type="button">🔀 Shuffle ▾</button>
+        <button id="libPlayAllBtn" class="lib-tool-btn" type="button">▶ Play All ▾</button>
+      </div>
+    </div>
+    <div class="lib-result" style="margin-top:12px;">
+      <span id="libResultLine">Loading library…</span>
+      <span id="libShowing"></span>
+    </div>
+  </section>
+  <div id="libGrid" class="lib-grid"></div>
+  <div class="lib-foot">
+    <div id="libEmpty" class="lib-empty" hidden>No videos match these filters.</div>
+    <div id="libError" class="lib-error" hidden>
+      <span id="libErrorText">Could not load the library.</span>
+      <button id="libRetryBtn" class="loop-btn" type="button">Retry</button>
+    </div>
+    <div id="libLoading" class="lib-loading" hidden>Loading…</div>
+    <button id="libMoreBtn" class="loop-btn lib-more" type="button" hidden>Load more</button>
+    <div id="libSentinel" class="lib-sentinel"></div>
+  </div>
+</div><!-- /viewLibrary -->
+
+<!-- Queue view: the player's queue plus playlists, history and the shared
+     playback-preference flags. -->
+<div class="view" id="viewQueue" hidden>
+  <section class="card queue-card">
+    <div class="section-head">
+      <div>
+        <div class="section-title" id="queuePanelTitle">Queue</div>
+        <div class="section-sub" id="queuePanelSub">Tap a media item to jump directly to it.</div>
+      </div>
+    </div>
+    <div class="queue-head-actions">
+      <button id="queueClearBtn" class="loop-btn" type="button">Clear</button>
+      <button id="queueShuffleBtn" class="loop-btn" type="button">Shuffle rest</button>
+      <button id="queueSaveBtn" class="loop-btn" type="button">Save as playlist…</button>
+    </div>
+    <div id="queueEmpty" class="queue-empty">No queue loaded on the player right now.</div>
+    <div id="queueList" class="queue-list" hidden></div>
+  </section>
+
+  <section class="card pl-card">
+    <div class="section-head">
+      <div>
+        <div class="section-title">Playlists</div>
+        <div class="section-sub" id="plSub">Saved on the desktop player.</div>
+      </div>
+      <button id="plNewBtn" class="head-btn" type="button">+ New playlist</button>
+    </div>
+    <div id="plEmpty" class="card-empty">No playlists yet.</div>
+    <div id="plList" class="pl-list" hidden></div>
+  </section>
+
+  <section class="card hist-card">
+    <div class="section-head">
+      <div>
+        <div class="section-title">History</div>
+        <div class="section-sub" id="histSub">Recently played on the desktop player.</div>
+      </div>
+      <button id="histClearBtn" class="head-btn" type="button">Clear history</button>
+    </div>
+    <div id="histEmpty" class="card-empty">Nothing played yet.</div>
+    <div id="histList" class="hist-list" hidden></div>
+  </section>
+
+  <section class="card opt-card">
+    <div class="section-head">
+      <div>
+        <div class="section-title">Playback options</div>
+        <div class="section-sub">Shared with the desktop library — both sides build queues the same way.</div>
+      </div>
+    </div>
+    <div class="opt-label">Queue building</div>
+    <div class="opt-grid">
+      <button id="optDedupe" class="loop-btn" type="button" data-pref="dedupe">Dedupe variants</button>
+      <button id="optDeprioritize" class="loop-btn" type="button" data-pref="deprioritize">Deprioritize recent</button>
+      <button id="optBorrow" class="loop-btn" type="button" data-pref="borrow">Random multi-axis</button>
+      <button id="optBlankFill" class="loop-btn" type="button" data-pref="blankFill">Blank-fill</button>
+    </div>
+    <div class="opt-label">Shuffle video filter</div>
+    <button id="optVideoFilter" class="opt-summary" type="button"><span>Video filter</span><span class="opt-val" id="optVideoFilterVal">All</span></button>
+    <div class="opt-label">Play-All axis</div>
+    <div class="opt-row">
+      <button class="loop-btn" type="button" data-playall-axis="all">All</button>
+      <button class="loop-btn" type="button" data-playall-axis="multi">Multi-axis</button>
+      <button class="loop-btn" type="button" data-playall-axis="single">Single-axis</button>
+    </div>
+    <div class="opt-label">Axes filter</div>
+    <button id="optAxes" class="opt-summary" type="button"><span>Axes</span><span class="opt-val" id="optAxesVal">Any</span></button>
+  </section>
+</div><!-- /viewQueue -->
+</div><!-- /shell -->
+
+<!-- Bottom sheet (all menus) and toast live outside .shell so position:fixed
+     stacks them over the cards and the control bar. -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-panel" id="sheetPanel" role="dialog" aria-modal="true">
+    <div class="sheet-head">
+      <button id="sheetBackBtn" class="sheet-head-btn is-hidden" type="button" aria-label="Back">‹</button>
+      <div>
+        <div class="sheet-title" id="sheetTitle"></div>
+        <div class="sheet-sub" id="sheetSub" hidden></div>
+      </div>
+      <button id="sheetCloseBtn" class="sheet-head-btn" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="sheet-list" id="sheetList"></div>
+    <div class="sheet-foot" id="sheetFoot" hidden></div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<!-- Always-on-screen transport: seek row on top, the five transport buttons
+     below. Lives outside .shell so position:fixed keeps it above the cards. -->
+<div class="control-bar">
+  <div class="control-bar-inner">
+    <div class="time-grid">
+      <div class="time-label" id="currentTimeLabel">0:00</div>
+      <input id="seekInput" class="seek-slider" type="range" min="0" max="0" step="0.1" value="0">
+      <div class="time-label" id="durationLabel">0:00</div>
+    </div>
+    <div class="transport-grid">
+      <button id="prevBtn" class="transport-btn" type="button">Prev</button>
+      <button id="backBtn" class="transport-btn" type="button">-5s</button>
+      <button id="playBtn" class="transport-btn play" type="button">Play</button>
+      <button id="forwardBtn" class="transport-btn" type="button">+5s</button>
+      <button id="nextBtn" class="transport-btn" type="button">Next</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const AXES = [
+  { id: 'L0', name: 'Stroke' },
+  { id: 'L1', name: 'Surge' },
+  { id: 'L2', name: 'Sway' },
+  { id: 'R0', name: 'Twist' },
+  { id: 'R1', name: 'Roll' },
+  { id: 'R2', name: 'Pitch' },
+  { id: 'V0', name: 'Vibe' },
+  { id: 'V1', name: 'Pump' }
+];
+
+const DEFAULT_AXIS = { min: 0, max: 100, invert: false, speed: 1, offset: 0 };
+const REMOTE_WS_PATH = '/ws/remote';
+
+let socket = null;
+let reconnectTimer = null;
+let sessionCode = '';
+let latestState = null;
+let axisControls = {};
+let renderedQueueKey = '';
+let renderedQueueIndex = -999;
+let renderedTimelineLegendKey = '';
+// The timeline object (heatmap + axis action arrays) only ever changes when a
+// new track is loaded. Cache the rendered static layer on an offscreen canvas
+// and only redraw it when timeline.key changes — every other state push just
+// blits the cached layer and redraws the (cheap) playhead. This is the main
+// fix for phone-side waveform jank.
+let timelineStaticCanvas = null;
+let timelineStaticCtx = null;
+let renderedTimelineStaticKey = '__never__';
+let renderedTimelineStaticW = 0;
+let renderedTimelineStaticH = 0;
+// Tracks which timeline.key the cached static layer (and legend) currently
+// represent so we can detect when the player tells us (via state.timelineKey)
+// that our copy is stale but hasn't shipped the replacement yet.
+let activeTimelineKey = 'none';
+const commandTimers = new Map();
+const SEEK_PREVIEW_HOLD_MS = 420;
+// How long to keep the play-head pinned at the tapped target while waiting for
+// the player to actually arrive there. Over a remote/RDP link the round-trip
+// can exceed the short preview window; without this the head snaps back to the
+// old position and then jumps to the new one (the seek "rebound"). The 0.35s
+// convergence check below releases the hold the instant the real position
+// catches up, so this only matters when confirmation is slow.
+const SEEK_SETTLE_TIMEOUT_MS = 2500;
+let seekPreviewTime = null;
+let seekPreviewActive = false;
+let seekPreviewSource = '';
+let seekPreviewClearTimer = null;
+let lastSeekCommitAt = 0;
+let timelinePointerId = null;
+// Scroll-vs-seek disambiguation. The canvas allows native vertical scrolling
+// (touch-action:pan-y), so we track where a seek gesture started and abandon
+// the preview once the finger clearly moves vertically — the drag then scrolls
+// the page instead of scrubbing, and no seek is committed on release.
+let timelinePointerStart = null;      // { x, y } of the active seek gesture
+let timelineSeekCancelled = false;    // set when this gesture turned into a scroll
+
+// Loop / range state. `loopMode` and `loopRange` mirror what the player
+// reports back; `rangeEditMode` is a phone-side UI toggle that switches the
+// timeline canvas from "tap to seek" to "drag to define a loop range".
+let loopMode = 'off';                 // 'off' | 'full' | 'range'
+let loopRange = null;                 // { start, end } in seconds when defined
+let rangeEditMode = false;            // user toggled "Select Range"
+let rangeDrag = null;                 // { kind: 'create' | 'a' | 'b', start, end, pointerId }
+const HANDLE_HIT_PX = 22;             // touch-friendly hitbox for A/B handles
+
+const els = {
+  sessionInput: document.getElementById('sessionInput'),
+  joinBtn: document.getElementById('joinBtn'),
+  titleText: document.getElementById('titleText'),
+  socketDot: document.getElementById('socketDot'),
+  socketLabel: document.getElementById('socketLabel'),
+  playerDot: document.getElementById('playerDot'),
+  playerLabel: document.getElementById('playerLabel'),
+  sessionChip: document.getElementById('sessionChip'),
+  currentTimeLabel: document.getElementById('currentTimeLabel'),
+  durationLabel: document.getElementById('durationLabel'),
+  seekInput: document.getElementById('seekInput'),
+  prevBtn: document.getElementById('prevBtn'),
+  backBtn: document.getElementById('backBtn'),
+  playBtn: document.getElementById('playBtn'),
+  forwardBtn: document.getElementById('forwardBtn'),
+  nextBtn: document.getElementById('nextBtn'),
+  deviceStateValue: document.getElementById('deviceStateValue'),
+  deviceStateSub: document.getElementById('deviceStateSub'),
+  deviceBtn: document.getElementById('deviceBtn'),
+  resetBtn: document.getElementById('resetBtn'),
+  speedInput: document.getElementById('speedInput'),
+  speedValue: document.getElementById('speedValue'),
+  offsetInput: document.getElementById('offsetInput'),
+  offsetValue: document.getElementById('offsetValue'),
+  queuePanelTitle: document.getElementById('queuePanelTitle'),
+  queuePanelSub: document.getElementById('queuePanelSub'),
+  queueEmpty: document.getElementById('queueEmpty'),
+  queueList: document.getElementById('queueList'),
+  axisList: document.getElementById('axisList'),
+  axesSubtitle: document.getElementById('axesSubtitle'),
+  timelineShell: document.getElementById('timelineShell'),
+  timelineCanvas: document.getElementById('timelineCanvas'),
+  timelineEmpty: document.getElementById('timelineEmpty'),
+  timelineLegend: document.getElementById('timelineLegend'),
+  timelineSub: document.getElementById('timelineSub'),
+  repeatAllBtn: document.getElementById('repeatAllBtn'),
+  rangeModeBtn: document.getElementById('rangeModeBtn'),
+  clearRangeBtn: document.getElementById('clearRangeBtn'),
+  loopReadout: document.getElementById('loopReadout'),
+  borrowBtn: document.getElementById('borrowBtn'),
+  blankFillBtn: document.getElementById('blankFillBtn'),
+  synthReadout: document.getElementById('synthReadout'),
+  joinCard: document.getElementById('joinCard'),
+  joinCollapsedRow: document.getElementById('joinCollapsedRow'),
+  joinCollapsedText: document.getElementById('joinCollapsedText'),
+  nowPlayingMini: document.getElementById('nowPlayingMini'),
+  nowPlayingMiniTitle: document.getElementById('nowPlayingMiniTitle'),
+  nowPlayingMiniTime: document.getElementById('nowPlayingMiniTime'),
+  queueClearBtn: document.getElementById('queueClearBtn'),
+  queueShuffleBtn: document.getElementById('queueShuffleBtn'),
+  queueSaveBtn: document.getElementById('queueSaveBtn'),
+  sheet: document.getElementById('sheet'),
+  sheetPanel: document.getElementById('sheetPanel'),
+  sheetBackBtn: document.getElementById('sheetBackBtn'),
+  sheetCloseBtn: document.getElementById('sheetCloseBtn'),
+  sheetTitle: document.getElementById('sheetTitle'),
+  sheetSub: document.getElementById('sheetSub'),
+  sheetList: document.getElementById('sheetList'),
+  sheetFoot: document.getElementById('sheetFoot'),
+  toast: document.getElementById('toast')
+};
+
+// Synthesis toggle state mirrored from the player.
+let synthBorrow = false;
+let synthBlankFill = false;
+let synthBorrowAvailable = false;
+
+const timelineCtx = els.timelineCanvas.getContext('2d');
+
+function sanitizeSession(value) {
+  return String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+}
+
+function formatTime(seconds) {
+  if (!seconds || !isFinite(seconds)) return '0:00';
+  const total = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return mins + ':' + String(secs).padStart(2, '0');
+}
+
+// ---- Views (tab bar) --------------------------------------------------------
+// Three top-level views share one page so the fixed transport bar and the
+// single WebSocket stay alive while browsing the library. Only `hidden` is
+// toggled — every element id keeps working from any view.
+const VIEW_NAMES = ['player', 'library', 'queue'];
+let activeView = 'player';
+
+function readStoredView() {
+  try {
+    const v = localStorage.getItem('erodeck_remote_tab');
+    return VIEW_NAMES.indexOf(v) >= 0 ? v : 'player';
+  } catch (e) { return 'player'; }
+}
+
+function setRemoteView(name) {
+  if (VIEW_NAMES.indexOf(name) < 0) name = 'player';
+  activeView = name;
+  VIEW_NAMES.forEach(function(v) {
+    const node = document.getElementById('view' + v.charAt(0).toUpperCase() + v.slice(1));
+    if (node) node.hidden = v !== name;
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.view === name);
+  });
+  if (els.nowPlayingMini) els.nowPlayingMini.hidden = name === 'player';
+  try { localStorage.setItem('erodeck_remote_tab', name); } catch (e) {}
+  // The canvas had zero width while hidden; redraw once it has a layout box.
+  if (name === 'player') requestAnimationFrame(function() { drawTimeline(); });
+  if (typeof window.onRemoteViewChange === 'function') {
+    try { window.onRemoteViewChange(name); } catch (e) { console.error(e); }
+  }
+}
+
+function getRemoteView() { return activeView; }
+
+// ---- Toast ------------------------------------------------------------------
+let toastTimer = null;
+let lastToastText = '';
+let lastToastAt = 0;
+function showToast(text, opts) {
+  const node = els.toast;
+  const msg = String(text || '');
+  if (!node || !msg) return;
+  const now = Date.now();
+  // The player echoes most actions back as a `notice`; a locally raised toast
+  // and the echoed one would otherwise show twice — collapse identical text.
+  if (msg === lastToastText && now - lastToastAt < 3000) return;
+  lastToastText = msg;
+  lastToastAt = now;
+  node.textContent = msg;
+  node.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function() {
+    node.classList.remove('show');
+    toastTimer = null;
+  }, (opts && opts.duration) || 2500);
+}
+
+// Player notices ride along in `state.notice` ({id,text,ts}). Every push
+// carries the LAST notice, so only a changed id counts, and the hydration
+// snapshot after (re)connect only toasts if the notice is younger than 15 s.
+let lastNoticeTag = null;
+let noticeHydrated = false;
+function handleNotice(state) {
+  const n = state && state.notice;
+  if (!n || typeof n !== 'object' || n.text == null) return;
+  const tag = String(n.id) + '@' + String(n.ts);
+  if (tag === lastNoticeTag) return;
+  const wasHydrated = noticeHydrated;
+  lastNoticeTag = tag;
+  noticeHydrated = true;
+  const fresh = (Date.now() - Number(n.ts || 0)) < 15000;
+  if (fresh || wasHydrated) showToast(n.text);
+}
+
+// ---- Bottom sheet -----------------------------------------------------------
+// One shared sheet for every menu. A spec can be a plain object or a builder
+// function (re-run on refreshSheet(), so toggles inside a sheet stay live).
+// Specs stack: opening a sheet from inside another pushes a level and the
+// header gains a back button.
+//   { title, subtitle, items:[{ label, sub, icon, active, disabled, onClick,
+//     keepOpen, separator, static, trailing:{label,onClick} }], footer }
+//   footer: string (hint) | [{label,active,onClick,keepOpen}] | {hint, buttons}
+const sheetStack = [];
+
+// ---- Hardware back closes the sheet ----------------------------------------
+// One history entry ({edSheet:1}) is pushed when the first sheet opens (never
+// per stacked sub-sheet) so Android's back button pops that entry instead of
+// leaving the page; popstate then closes the sheet. Closing via X / overlay /
+// Escape / an action while that entry is current calls history.back() to
+// consume it; the popstate that follows finds no open sheet and does nothing.
+let sheetHistoryArmed = false;    // our entry is the current history entry
+let sheetClosingFromPop = false;  // closeSheet() is running inside popstate
+
+function armSheetHistory() {
+  if (sheetHistoryArmed) return;
+  try {
+    history.pushState({ edSheet: 1 }, '', window.location.href);
+    sheetHistoryArmed = true;
+  } catch (e) { /* no history API: back simply leaves the page as before */ }
+}
+
+function disarmSheetHistory() {
+  if (!sheetHistoryArmed) return;
+  sheetHistoryArmed = false;
+  try { history.back(); } catch (e) {}
+}
+
+function resolveSheetSpec(spec) {
+  const out = typeof spec === 'function' ? spec() : spec;
+  return out && typeof out === 'object' ? out : { items: [] };
+}
+
+function sheetIsOpen() { return sheetStack.length > 0; }
+
+function makeSheetItem(item) {
+  if (item.separator) {
+    const sep = document.createElement('div');
+    sep.className = 'sheet-sep';
+    return sep;
+  }
+  const isStatic = !!item.static || (!item.onClick && !item.trailing);
+  const row = document.createElement('div');
+  row.className = 'sheet-item' + (item.icon ? '' : ' no-icon')
+    + (item.active ? ' is-active' : '')
+    + (item.disabled ? ' is-disabled' : '')
+    + (isStatic ? ' is-static' : '');
+  if (!isStatic && !item.disabled) {
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
+  }
+  if (item.icon) {
+    const ic = document.createElement('span');
+    ic.className = 'ic';
+    ic.textContent = item.icon;
+    row.appendChild(ic);
+  }
+  const lb = document.createElement('span');
+  lb.className = 'lb';
+  lb.appendChild(document.createTextNode(String(item.label == null ? '' : item.label)));
+  if (item.sub) {
+    const sb = document.createElement('span');
+    sb.className = 'sb';
+    sb.textContent = String(item.sub);
+    lb.appendChild(sb);
+  }
+  row.appendChild(lb);
+  if (item.trailing && typeof item.trailing.onClick === 'function') {
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'sheet-item-x';
+    x.textContent = item.trailing.label || '✕';
+    x.addEventListener('click', function(event) {
+      event.stopPropagation();
+      runSheetAction(item.trailing, true);
+    });
+    row.appendChild(x);
+  } else if (item.active) {
+    const ck = document.createElement('span');
+    ck.className = 'ck';
+    ck.textContent = '✓';
+    row.appendChild(ck);
+  } else {
+    row.appendChild(document.createElement('span'));
+  }
+  if (!isStatic && !item.disabled && item.onClick) {
+    row.addEventListener('click', function() { runSheetAction(item, !!item.keepOpen); });
+    row.addEventListener('keydown', function(event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        runSheetAction(item, !!item.keepOpen);
+      }
+    });
+  }
+  return row;
+}
+
+// After an item's handler runs: keepOpen → re-render the (possibly changed)
+// top; otherwise close — unless the handler itself pushed a sub-sheet.
+function runSheetAction(item, keepOpen) {
+  const depthBefore = sheetStack.length;
+  const topBefore = sheetStack[depthBefore - 1];
+  try { if (typeof item.onClick === 'function') item.onClick(item); } catch (e) { console.error(e); }
+  const depthAfter = sheetStack.length;
+  const topAfter = sheetStack[depthAfter - 1];
+  if (keepOpen) {
+    if (depthAfter === depthBefore && topAfter === topBefore) refreshSheet();
+  } else if (depthAfter === depthBefore && topAfter === topBefore) {
+    closeSheet();
+  }
+}
+
+function renderSheetFooter(footer) {
+  const foot = els.sheetFoot;
+  foot.innerHTML = '';
+  if (!footer) { foot.hidden = true; return; }
+  let hint = null;
+  let buttons = null;
+  if (typeof footer === 'string') hint = footer;
+  else if (Array.isArray(footer)) buttons = footer;
+  else if (footer instanceof Node) { foot.appendChild(footer); foot.hidden = false; return; }
+  else { hint = footer.hint || null; buttons = footer.buttons || null; }
+  if (hint) {
+    const h = document.createElement('div');
+    h.className = 'sheet-foot-hint';
+    h.textContent = hint;
+    foot.appendChild(h);
+  }
+  if (buttons && buttons.length) {
+    const row = document.createElement('div');
+    row.className = 'sheet-foot-row';
+    buttons.forEach(function(btn) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'loop-btn' + (btn.active ? ' is-on' : '');
+      b.textContent = btn.label || '';
+      b.disabled = !!btn.disabled;
+      b.addEventListener('click', function() { runSheetAction(btn, !!btn.keepOpen); });
+      row.appendChild(b);
+    });
+    foot.appendChild(row);
+  }
+  foot.hidden = !hint && !(buttons && buttons.length);
+}
+
+function renderSheet() {
+  if (!sheetStack.length) { closeSheet(); return; }
+  const spec = resolveSheetSpec(sheetStack[sheetStack.length - 1]);
+  els.sheetTitle.textContent = spec.title || '';
+  els.sheetSub.textContent = spec.subtitle || '';
+  els.sheetSub.hidden = !spec.subtitle;
+  els.sheetBackBtn.classList.toggle('is-hidden', sheetStack.length < 2);
+  const list = els.sheetList;
+  list.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  (Array.isArray(spec.items) ? spec.items : []).forEach(function(item) {
+    if (item) frag.appendChild(makeSheetItem(item));
+  });
+  list.appendChild(frag);
+  renderSheetFooter(spec.footer);
+  els.sheet.hidden = false;
+  lockDocForSheet();
+}
+
+function openSheet(spec) {
+  if (!spec) return;
+  sheetStack.push(spec);
+  renderSheet();
+  if (sheetStack.length === 1) armSheetHistory();
+}
+
+function refreshSheet() {
+  if (sheetStack.length) renderSheet();
+}
+
+function sheetBack() {
+  sheetStack.pop();
+  if (sheetStack.length) renderSheet();
+  else closeSheet();
+}
+
+function closeSheet() {
+  sheetStack.length = 0;
+  els.sheet.hidden = true;
+  els.sheetList.innerHTML = '';
+  unlockDocForSheet();
+  if (!sheetClosingFromPop) disarmSheetHistory();
+}
+
+// Lock the document while a sheet is open so a pan that the .sheet-list cannot
+// consume (short sheet, or list already at its edge) does not scroll the page
+// underneath. overscroll-behavior alone is not enough (Chrome skips a
+// non-scrollable list in the scroll chain) and iOS ignores body overflow:hidden
+// for touch panning, so the body is also pinned at its scroll offset and the
+// offset restored on close. Idempotent: renderSheet() runs on every refresh.
+let sheetLockScrollY = 0;
+function lockDocForSheet() {
+  const root = document.documentElement;
+  if (root.classList.contains('sheet-open')) return;
+  sheetLockScrollY = window.pageYOffset || root.scrollTop || 0;
+  root.classList.add('sheet-open');
+  document.body.style.position = 'fixed';
+  document.body.style.top = (-sheetLockScrollY) + 'px';
+  document.body.style.left = '0';
+  document.body.style.right = '0';
+}
+function unlockDocForSheet() {
+  const root = document.documentElement;
+  if (!root.classList.contains('sheet-open')) return;
+  root.classList.remove('sheet-open');
+  document.body.style.position = '';
+  document.body.style.top = '';
+  document.body.style.left = '';
+  document.body.style.right = '';
+  window.scrollTo(0, sheetLockScrollY);
+}
+
+// ---- RPC (command with reply) ---------------------------------------------
+// Commands that carry payload.reqId get a `{type:'reply'}` back through the
+// relay. Pending calls are keyed by reqId and rejected on timeout or when the
+// socket drops, so callers always settle.
+let rpcSeq = 0;
+// Every phone would otherwise mint the same r1, r2… ids, and the relay fans a
+// reply out to ALL controllers when its `to` socket is gone (that phone
+// reconnected mid-request) — another phone must never match it by id alone.
+const rpcNonce = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+let myRemoteId = null; // this socket's id, from the server's hello/joined
+const rpcPending = new Map(); // reqId -> { resolve, reject, timer, command }
+let playerOnline = false;
+// The server's own verdict (joined / presence / "Player is offline"). A state
+// frame only confirms presence; it must not override an explicit "offline" —
+// the hydration snapshot sent right after `joined` is a stale state, not a
+// live player, and it can arrive while session.player is null.
+let playerPresenceExplicit = null;
+
+function rpc(command, payload, timeoutMs) {
+  const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 8000;
+  return new Promise(function(resolve, reject) {
+    if (!sessionCode) { reject(new Error('No session joined')); return; }
+    if (!socket || socket.readyState !== WebSocket.OPEN) { reject(new Error('Bridge offline')); return; }
+    if (!playerOnline) { reject(new Error('Player is offline')); return; }
+    const reqId = 'r' + rpcNonce + '_' + (++rpcSeq);
+    const body = Object.assign({}, payload || {}, { reqId: reqId });
+    const timer = setTimeout(function() {
+      rpcPending.delete(reqId);
+      reject(new Error('Timed out: ' + command));
+    }, ms);
+    rpcPending.set(reqId, { resolve: resolve, reject: reject, timer: timer, command: command });
+    sendMessage({ type: 'command', command: command, payload: body });
+  });
+}
+
+function settleRpc(msg) {
+  // A reply addressed to another controller (stale `to` after a reconnect) is
+  // fanned out by the relay; it must not settle one of ours.
+  if (msg.to && myRemoteId && msg.to !== myRemoteId) return;
+  const pending = rpcPending.get(msg.reqId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  rpcPending.delete(msg.reqId);
+  if (msg.ok === false) pending.reject(new Error(msg.error ? String(msg.error) : ('Failed: ' + pending.command)));
+  else pending.resolve(msg.result);
+}
+
+function rejectAllRpc(reason) {
+  rpcPending.forEach(function(pending) {
+    clearTimeout(pending.timer);
+    pending.reject(new Error(reason));
+  });
+  rpcPending.clear();
+}
+
+// Keep ?session= on the CURRENT history entry. Also run on popstate: the entry
+// we land on may predate a session change (the sheet entry pushed by
+// armSheetHistory copies the URL of its time), and history.state is preserved
+// so the sheet marker survives a session change while a sheet is open.
+function sessionPageUrl() {
+  const url = new URL(window.location.href);
+  if (sessionCode) url.searchParams.set('session', sessionCode);
+  else url.searchParams.delete('session');
+  return url.toString();
+}
+
+function syncSessionUrl() {
+  const want = sessionPageUrl();
+  if (window.location.href === want) return;
+  const keep = history.state && typeof history.state === 'object' ? history.state : {};
+  try { history.replaceState(keep, '', want); } catch (e) {}
+}
+
+function setSession(nextSession) {
+  sessionCode = sanitizeSession(nextSession);
+  latestState = null;
+  renderedQueueKey = '';
+  renderedQueueIndex = -999;
+  renderedTimelineLegendKey = '';
+  renderedTimelineStaticKey = '__never__';
+  activeTimelineKey = 'none';
+  syncSessionUrl();
+  rememberSession(sessionCode);
+  els.sessionInput.value = sessionCode;
+  els.sessionChip.textContent = sessionCode ? 'Session ' + sessionCode : 'No Session';
+  if (!sessionCode) setJoinCollapsed(false);
+  if (socket && socket.readyState === WebSocket.OPEN && sessionCode) {
+    sendMessage({ type: 'join', role: 'controller', session: sessionCode });
+  }
+  renderState();
+}
+
+function sendMessage(payload) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify(payload));
+}
+
+function sendCommand(command, payload) {
+  if (!sessionCode) return;
+  sendMessage({ type: 'command', command: command, payload: payload || {} });
+}
+
+// Leading+trailing throttle (name kept for the existing call sites): the first
+// change in a burst goes out immediately, later changes are coalesced to the
+// newest value and flushed on the next 120ms boundary — so the player tracks
+// the slider DURING a drag instead of only hearing about it on release. The
+// legacy `delay` argument is ignored; the throttle window is fixed.
+const COMMAND_THROTTLE_MS = 120;
+const commandLastSentAt = new Map(); // key -> timestamp of last actual send
+function debounceCommand(key, command, payload, delay) {
+  const now = Date.now();
+  const elapsed = now - (commandLastSentAt.get(key) || 0);
+  if (commandTimers.has(key)) {
+    clearTimeout(commandTimers.get(key));
+    commandTimers.delete(key);
+  }
+  if (elapsed >= COMMAND_THROTTLE_MS) {
+    commandLastSentAt.set(key, now);
+    sendCommand(command, payload);
+    return;
+  }
+  const timer = setTimeout(function() {
+    commandTimers.delete(key);
+    commandLastSentAt.set(key, Date.now());
+    sendCommand(command, payload);
+  }, COMMAND_THROTTLE_MS - elapsed);
+  commandTimers.set(key, timer);
+}
+
+function getDurationFromState(state) {
+  return Math.max(0, Number(state && state.duration) || 0);
+}
+
+// The duration the waveform was actually rendered against. The timeline
+// snapshot carries the player's own `duration` captured when it built the
+// graph; prefer that for every spatial calculation (waveform x, play-head x,
+// tap-to-seek mapping) so the picture and the tap target can never disagree —
+// even if the live `state.duration` briefly drifts during a track switch.
+// Falls back to the live duration when no timeline is loaded.
+function getTimelineDuration(state) {
+  const s = state || latestState || {};
+  const tl = s.timeline;
+  const td = tl ? Number(tl.duration) : 0;
+  if (td && isFinite(td) && td > 0) return td;
+  return getDurationFromState(s);
+}
+
+// ---- Optimistic control holds ----------------------------------------------
+// When the user drags a slider we send the new value to the player, but the
+// player only echoes it back in its next (~250ms) state push. Every push that
+// arrives in between still carries the OLD value, and renderState would write
+// that stale value straight back into the control — the visible "rebound". So
+// after a local change we HOLD that one control at the user's value (ignoring
+// server writes for it) until the player confirms the value or a timeout hits.
+const controlHolds = new Map(); // key -> { value, until }
+const CONTROL_HOLD_MS = 1500;
+function holdControl(key, value) {
+  controlHolds.set(key, { value: value, until: Date.now() + CONTROL_HOLD_MS });
+}
+function controlHeld(key, serverValue) {
+  const h = controlHolds.get(key);
+  if (!h) return false;
+  if (Date.now() > h.until) { controlHolds.delete(key); return false; }
+  if (serverValue !== undefined && serverValue !== null
+      && Math.abs(Number(serverValue) - Number(h.value)) < 1e-6) {
+    controlHolds.delete(key); // player has confirmed our value — release the hold
+    return false;
+  }
+  return true;
+}
+
+function clampSeekTime(time, duration) {
+  const maxDuration = duration !== undefined ? duration : getDurationFromState(latestState);
+  return Math.max(0, Math.min(maxDuration, Number(time) || 0));
+}
+
+function clearSeekPreviewTimer() {
+  if (seekPreviewClearTimer) {
+    clearTimeout(seekPreviewClearTimer);
+    seekPreviewClearTimer = null;
+  }
+}
+
+function beginSeekPreview(source) {
+  clearSeekPreviewTimer();
+  seekPreviewActive = true;
+  seekPreviewSource = source || '';
+}
+
+function commitSmoothSeek(time) {
+  const nextTime = clampSeekTime(time);
+  lastSeekCommitAt = Date.now();
+  // Send a FRACTION (0..1) rather than absolute seconds. The player maps the
+  // fraction against its OWN true media duration, so "the spot I tapped on the
+  // bar" always lands at the same fraction of the real video — immune to any
+  // phone/player duration disagreement that would otherwise make the jump miss
+  // the waveform position the user clicked.
+  const dur = getTimelineDuration(latestState);
+  if (dur > 0) {
+    sendCommand('seek_to_smooth', { fraction: Math.max(0, Math.min(1, nextTime / dur)) });
+  } else {
+    sendCommand('seek_to_smooth', { time: nextTime });
+  }
+}
+
+// ---- Smooth playhead interpolation -----------------------------------------
+// The player only pushes state every ~250ms (and currentTime is coarsely
+// quantised in its change-signature), so a raw render makes the waveform
+// play-head jump in visible steps and lag behind the real video. We keep a
+// local clock: each incoming state rebases (playbackBaseTime, playbackBaseAt);
+// between pushes we extrapolate currentTime from the wall clock so the
+// play-head glides at the true playback rate.
+let playbackBaseTime = 0;     // currentTime (sec) at the moment of the last state
+let playbackBaseAt = 0;       // performance.now() when that state arrived
+let playbackPaused = true;    // whether the player was paused in the last state
+let playheadRafHandle = 0;
+let lastLabelText = '';
+
+function noteStateTiming(state) {
+  playbackBaseTime = Math.max(0, Number(state && state.currentTime) || 0);
+  playbackBaseAt = performance.now();
+  playbackPaused = !state || !!state.paused;
+}
+
+// Wall-clock estimate of the player's current time. While playing we add the
+// elapsed time since the last state push to the reported value.
+function getInterpolatedCurrentTime(state) {
+  const base = Math.max(0, Number(state && state.currentTime) || 0);
+  if (playbackPaused) return base;
+  const elapsed = (performance.now() - playbackBaseAt) / 1000;
+  const duration = getDurationFromState(state);
+  const t = playbackBaseTime + elapsed;
+  return duration > 0 ? Math.min(t, duration) : Math.max(0, t);
+}
+
+// A single animation frame: advance the play-head + time read-outs without the
+// full (heavier) renderState. The play-head is drawn by drawTimeline, which
+// reads getDisplayedCurrentTime — so it picks up the interpolated value for us.
+function playheadFrame() {
+  playheadRafHandle = 0;
+  if (!latestState || playbackPaused) return; // stopped; renderState drew the final frame
+  if (!seekPreviewActive) {
+    const t = getDisplayedCurrentTime(latestState);
+    // formatTime only resolves to whole seconds, so skip the DOM write (and the
+    // layout it would invalidate) unless the visible label actually changed.
+    const label = formatTime(t);
+    if (label !== lastLabelText) {
+      els.currentTimeLabel.textContent = label;
+      lastLabelText = label;
+    }
+    if (!(document.activeElement === els.seekInput || els.seekInput.matches(':active'))) {
+      els.seekInput.value = String(Math.min(t, getDurationFromState(latestState)));
+    }
+    drawTimeline();
+  }
+  playheadRafHandle = requestAnimationFrame(playheadFrame);
+}
+
+function startPlayheadLoop() {
+  if (playheadRafHandle || playbackPaused) return;
+  playheadRafHandle = requestAnimationFrame(playheadFrame);
+}
+
+function stopPlayheadLoop() {
+  if (playheadRafHandle) {
+    cancelAnimationFrame(playheadRafHandle);
+    playheadRafHandle = 0;
+  }
+}
+
+function getDisplayedCurrentTime(state) {
+  const actualTime = getInterpolatedCurrentTime(state);
+  if (seekPreviewTime == null) return actualTime;
+  if (seekPreviewActive) return seekPreviewTime;
+  if (Math.abs(actualTime - seekPreviewTime) <= 0.35) {
+    seekPreviewTime = null;
+    clearSeekPreviewTimer();
+    return actualTime;
+  }
+  if (Date.now() - lastSeekCommitAt <= SEEK_SETTLE_TIMEOUT_MS) return seekPreviewTime;
+  seekPreviewTime = null;
+  clearSeekPreviewTimer();
+  return actualTime;
+}
+
+function updateSeekPreview(time, options) {
+  const duration = getDurationFromState(latestState);
+  if (!duration) return;
+
+  const nextTime = clampSeekTime(time, duration);
+  seekPreviewTime = nextTime;
+  if (options && options.activate) beginSeekPreview(options.source);
+
+  els.currentTimeLabel.textContent = formatTime(nextTime);
+  els.seekInput.max = String(duration);
+  els.seekInput.value = String(nextTime);
+  drawTimeline();
+}
+
+function endSeekPreview(source, time) {
+  if (!seekPreviewActive && seekPreviewSource !== source) return;
+  if (seekPreviewSource && source && seekPreviewSource !== source) return;
+
+  let finalTime = null;
+  if (typeof time === 'number') {
+    finalTime = clampSeekTime(time);
+  } else if (seekPreviewTime != null) {
+    finalTime = clampSeekTime(seekPreviewTime);
+  }
+
+  if (finalTime != null) {
+    updateSeekPreview(finalTime);
+    commitSmoothSeek(finalTime);
+  }
+
+  seekPreviewActive = false;
+  seekPreviewSource = '';
+  clearSeekPreviewTimer();
+  seekPreviewClearTimer = setTimeout(function() {
+    seekPreviewTime = null;
+    seekPreviewClearTimer = null;
+    renderState();
+  }, SEEK_SETTLE_TIMEOUT_MS);
+}
+
+function getTimelineSeekTime(clientX) {
+  const duration = getTimelineDuration(latestState);
+  if (!duration) return 0;
+  const rect = els.timelineCanvas.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+  return duration * pct;
+}
+
+function timeToCanvasX(time, cssWidth) {
+  const duration = getTimelineDuration(latestState);
+  if (!duration) return 0;
+  return Math.max(0, Math.min(cssWidth, (time / duration) * cssWidth));
+}
+
+function findRangeHandleAt(clientX) {
+  if (!loopRange) return null;
+  const duration = getTimelineDuration(latestState);
+  if (!duration) return null;
+  const rect = els.timelineCanvas.getBoundingClientRect();
+  const ax = rect.left + (loopRange.start / duration) * rect.width;
+  const bx = rect.left + (loopRange.end / duration) * rect.width;
+  const da = Math.abs(clientX - ax);
+  const db = Math.abs(clientX - bx);
+  if (da <= HANDLE_HIT_PX && da <= db) return 'a';
+  if (db <= HANDLE_HIT_PX) return 'b';
+  return null;
+}
+
+function sendLoopMode(mode) {
+  loopMode = mode;
+  sendCommand('set_loop_mode', { mode: mode });
+}
+
+function sendLoopRange(start, end) {
+  loopRange = { start: start, end: end };
+  loopMode = 'range';
+  sendCommand('set_loop_range', { start: start, end: end });
+  // The player only switches into range-loop after it knows the range, so the
+  // mode command has to follow the range command (not race it).
+  sendCommand('set_loop_mode', { mode: 'range' });
+}
+
+function sendLoopClear() {
+  loopRange = null;
+  if (loopMode === 'range') loopMode = 'off';
+  sendCommand('clear_loop_range');
+}
+
+function updateLoopUi() {
+  if (!els.repeatAllBtn) return;
+  els.repeatAllBtn.classList.toggle('is-on', loopMode === 'full');
+  els.rangeModeBtn.classList.toggle('is-on', rangeEditMode || loopMode === 'range');
+  els.clearRangeBtn.disabled = !loopRange;
+  // Range creation/handle drags are horizontal precision gestures - claim the
+  // touch fully while they're possible so pan-y scrolling can't cancel them.
+  els.timelineCanvas.style.touchAction = (rangeEditMode || loopRange) ? 'none' : 'pan-y';
+
+  els.repeatAllBtn.textContent = loopMode === 'full' ? 'Repeat All: On' : 'Repeat All';
+
+  if (loopRange) {
+    els.rangeModeBtn.textContent = loopMode === 'range' ? 'Range Loop: On' : 'Range Loop: Off';
+  } else {
+    els.rangeModeBtn.textContent = rangeEditMode ? 'Drag on Timeline…' : 'Select Range';
+  }
+
+  if (loopRange) {
+    els.loopReadout.innerHTML = 'Range <strong>A</strong> ' + formatTime(loopRange.start)
+      + ' <strong>B</strong> ' + formatTime(loopRange.end)
+      + (loopMode === 'range' ? ' · looping' : ' · paused');
+  } else if (rangeEditMode) {
+    els.loopReadout.textContent = 'Drag across the timeline to set a loop range.';
+  } else {
+    els.loopReadout.textContent = 'No range selected.';
+  }
+  if (els.timelineSub) {
+    if (rangeEditMode && !loopRange) {
+      els.timelineSub.textContent = 'Drag across the timeline to select a loop range.';
+    } else if (loopRange) {
+      els.timelineSub.textContent = 'Drag the A or B markers to adjust the loop range.';
+    } else {
+      els.timelineSub.textContent = 'Tap the timeline to seek. The graph follows the currently loaded script axes.';
+    }
+  }
+}
+
+function socketUrl() {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return protocol + '//' + window.location.host + REMOTE_WS_PATH;
+}
+
+function updateSocketStatus(connected) {
+  els.socketDot.classList.toggle('online', connected);
+  els.socketLabel.textContent = connected ? 'Bridge Online' : 'Reconnecting';
+}
+
+function updatePlayerPresence(connected) {
+  playerOnline = !!connected;
+  els.playerDot.classList.toggle('online', connected);
+  els.playerLabel.textContent = connected ? 'Player Online' : 'Waiting for player';
+}
+
+// joined / presence / "Player is offline" come from the server itself; remember
+// the verdict so applyIncomingState() cannot flip an explicit "offline" back on.
+function setExplicitPresence(connected) {
+  playerPresenceExplicit = !!connected;
+  updatePlayerPresence(!!connected);
+}
+
+// Collapse the pairing card to a single row once joined; expand it again when
+// the bridge drops or the session is cleared so the user can re-pair.
+function setJoinCollapsed(collapsed) {
+  const collapse = collapsed && !!sessionCode;
+  els.joinCard.classList.toggle('collapsed', collapse);
+  // The player list is only useful (and only polled) while the card is open.
+  if (collapse) stopPlayerPolling(); else startPlayerPolling();
+  if (collapse) {
+    els.joinCollapsedText.textContent = 'Session ' + sessionCode + ' · Connected';
+  }
+}
+
+// ---- Player discovery (no QR / code needed) ----------------------------------
+// The phone remembers its last session, and whenever that session has no
+// player it asks the server which players are online (GET /api/remote/players).
+// Exactly one -> join it; several -> open the list so the user can pick.
+const LAST_SESSION_KEY = 'erodeck_remote_last_session';
+const PLAYER_POLL_MS = 3000;
+const AUTO_JOIN_RETRY_MS = 4000;
+let playerPollTimer = null;
+let autoJoinTimer = null;
+let autoJoinInFlight = false;
+let lastPlayers = [];
+
+function rememberSession(code) {
+  try { if (code) localStorage.setItem(LAST_SESSION_KEY, code); } catch (e) {}
+}
+function recallSession() {
+  try { return sanitizeSession(localStorage.getItem(LAST_SESSION_KEY) || ''); } catch (e) { return ''; }
+}
+
+function fetchPlayers() {
+  return fetch('/api/remote/players', { cache: 'no-store' })
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(j) { return (j && Array.isArray(j.players)) ? j.players : []; })
+    .catch(function() { return []; });
+}
+
+function playerLabel(p) {
+  return (p && p.title && p.title !== 'FunLib Player') ? p.title : 'FunLib Player';
+}
+function playerSub(p) {
+  const parts = [];
+  if (p.queueLength > 0) parts.push((p.queueTitle || 'Queue') + ' · ' + p.queueLength + ' item' + (p.queueLength === 1 ? '' : 's'));
+  parts.push(p.paused ? 'Paused' : 'Playing');
+  if (p.deviceConnected) parts.push('Device connected');
+  if (p.controllerCount > 0) parts.push(p.controllerCount + ' phone' + (p.controllerCount === 1 ? '' : 's'));
+  return parts.join(' · ');
+}
+
+function renderPlayerList(players) {
+  const list = document.getElementById('playerList');
+  const empty = document.getElementById('playerListEmpty');
+  if (!list || !empty) return;
+  list.textContent = '';
+  if (!players.length) {
+    const bridgeUp = socket && socket.readyState === WebSocket.OPEN;
+    empty.textContent = bridgeUp
+      ? 'No player online. Open the player on the desktop (Shuffle, Play All or any video) and it will appear here.'
+      : 'Reconnecting to FunLib…';
+    empty.hidden = false;
+    list.hidden = true;
+    return;
+  }
+  players.forEach(function(p) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'player-row' + (p.session === sessionCode ? ' active' : '');
+    const main = document.createElement('div');
+    main.style.minWidth = '0';
+    const title = document.createElement('div');
+    title.className = 'player-row-title';
+    title.textContent = playerLabel(p);
+    const sub = document.createElement('div');
+    sub.className = 'player-row-sub';
+    sub.textContent = playerSub(p);
+    main.appendChild(title);
+    main.appendChild(sub);
+    const code = document.createElement('div');
+    code.className = 'player-row-code';
+    code.textContent = (p.session === sessionCode && playerOnline) ? 'Connected' : p.session;
+    row.appendChild(main);
+    row.appendChild(code);
+    row.addEventListener('click', function() { joinPlayer(p.session, p); });
+    list.appendChild(row);
+  });
+  empty.hidden = true;
+  list.hidden = false;
+}
+
+function refreshPlayerList() {
+  return fetchPlayers().then(function(players) {
+    lastPlayers = players;
+    renderPlayerList(players);
+    return players;
+  });
+}
+function startPlayerPolling() {
+  if (playerPollTimer) return;
+  refreshPlayerList();
+  playerPollTimer = setInterval(function() {
+    if (document.visibilityState === 'hidden') return;
+    refreshPlayerList();
+  }, PLAYER_POLL_MS);
+}
+function stopPlayerPolling() {
+  if (playerPollTimer) { clearInterval(playerPollTimer); playerPollTimer = null; }
+}
+
+function joinPlayer(code, p) {
+  cancelAutoJoin();
+  if (code !== sessionCode) {
+    setSession(code);
+    showToast('Connected to ' + playerLabel(p || {}));
+  }
+  connectSocket();
+}
+
+function cancelAutoJoin() {
+  if (autoJoinTimer) { clearTimeout(autoJoinTimer); autoJoinTimer = null; }
+}
+function scheduleAutoJoin(delay) {
+  cancelAutoJoin();
+  autoJoinTimer = setTimeout(function() { autoJoinTimer = null; runAutoJoin(); }, delay);
+}
+function runAutoJoin() {
+  if (autoJoinInFlight) return;
+  if (playerOnline && sessionCode) return;                 // our player is back
+  if (document.visibilityState === 'hidden') { scheduleAutoJoin(AUTO_JOIN_RETRY_MS); return; }
+  autoJoinInFlight = true;
+  fetchPlayers().then(function(players) {
+    autoJoinInFlight = false;
+    lastPlayers = players;
+    renderPlayerList(players);
+    if (playerOnline && sessionCode) return;
+    const mine = players.some(function(p) { return p.session === sessionCode; });
+    if (mine) {
+      // Our session does have a player; we are just not joined yet.
+      if (socket && socket.readyState === WebSocket.OPEN) sendMessage({ type: 'join', role: 'controller', session: sessionCode });
+      return;
+    }
+    if (players.length === 1) { joinPlayer(players[0].session, players[0]); return; }
+    if (players.length > 1) { setJoinCollapsed(false); return; }
+    maybeAutoLaunch();
+    scheduleAutoJoin(AUTO_JOIN_RETRY_MS);
+  });
+}
+
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'visible' && !(playerOnline && sessionCode)) scheduleAutoJoin(300);
+});
+(function() {
+  const btn = document.getElementById('playerRefreshBtn');
+  if (btn) btn.addEventListener('click', function() { refreshPlayerList(); });
+})();
+
+// ---- Desktop player launch / window / volume ------------------------------------
+// The FunLib server runs on the PC, so the phone can ask it to open the player
+// window there (POST /api/remote/launch-player), on a chosen screen, with a
+// chosen window size and start volume; move an open window; or close it.
+const LAUNCH_LOCAL_KEY = 'erodeck_remote_launch';      // phone-local: { autoLaunch }
+const WINDOW_PRESETS = [
+  { key: 'small', label: 'Small window', sub: '960 × 540', width: 960, height: 540, mode: 'window' },
+  { key: 'medium', label: 'Medium window', sub: '1280 × 720', width: 1280, height: 720, mode: 'window' },
+  { key: 'large', label: 'Large window', sub: '1600 × 900', width: 1600, height: 900, mode: 'window' },
+  { key: 'maximized', label: 'Maximized', sub: 'Fills the screen, keeps the window frame', mode: 'maximized' },
+  { key: 'fullscreen', label: 'Fullscreen', sub: 'Borderless (browser F11)', mode: 'fullscreen' }
+];
+const VOLUME_PRESETS = [0, 25, 50, 75, 100];
+let launchInfo = null;          // { screens, browsers, defaultBrowser, settings }
+let launchInfoAt = 0;
+let launchSettings = { screen: -1, width: 1280, height: 720, mode: 'window', browser: 'default', volume: 100, view: 'full' };
+let launchBusy = false;
+let lastAutoLaunchAt = 0;
+let launchSaveTimer = null;
+
+function getLaunchLocal() {
+  try { return JSON.parse(localStorage.getItem(LAUNCH_LOCAL_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function setLaunchLocal(patch) {
+  const cur = getLaunchLocal();
+  Object.keys(patch).forEach(function(k) { cur[k] = patch[k]; });
+  try { localStorage.setItem(LAUNCH_LOCAL_KEY, JSON.stringify(cur)); } catch (e) {}
+}
+function autoLaunchEnabled() { return !!getLaunchLocal().autoLaunch; }
+
+function loadLaunchInfo(force) {
+  if (!force && launchInfo && Date.now() - launchInfoAt < 30000) return Promise.resolve(launchInfo);
+  return fetch('/api/remote/screens', { cache: 'no-store' })
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+      launchInfo = j || {};
+      launchInfoAt = Date.now();
+      if (j && j.settings) Object.keys(j.settings).forEach(function(k) { launchSettings[k] = j.settings[k]; });
+      return launchInfo;
+    })
+    .catch(function() { return launchInfo || {}; });
+}
+
+function saveLaunchSettings() {
+  if (launchSaveTimer) clearTimeout(launchSaveTimer);
+  launchSaveTimer = setTimeout(function() {
+    launchSaveTimer = null;
+    fetch('/api/remote/launch-player', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ saveOnly: true }, launchSettings)) }).catch(function() {});
+  }, 400);
+}
+
+function setLaunchStatus(text) {
+  const el = document.getElementById('launchStatus');
+  if (!el) return;
+  el.textContent = text || '';
+  el.hidden = !text;
+}
+function setLaunchButtonsBusy(busy) {
+  ['launchPlayerBtn', 'desktopLaunchBtn', 'desktopWindowBtn', 'desktopCloseBtn'].forEach(function(id) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !!busy;
+  });
+}
+
+function describeScreen(idx) {
+  const screens = launchInfo && Array.isArray(launchInfo.screens) ? launchInfo.screens : [];
+  const s = idx >= 0 ? screens[idx] : screens.filter(function(x) { return x.primary; })[0];
+  if (!s) return idx >= 0 ? ('screen ' + (idx + 1)) : 'the primary screen';
+  return 'screen ' + (s.index + 1) + (s.primary ? ' (primary)' : '');
+}
+
+// opts: { reposition: bool, auto: bool }
+function launchPlayer(opts) {
+  opts = opts || {};
+  if (launchBusy) return Promise.resolve(null);
+  launchBusy = true;
+  setLaunchButtonsBusy(true);
+  setLaunchStatus(opts.reposition ? 'Moving the player window…' : 'Opening the player on the PC…');
+  const body = Object.assign({}, launchSettings, { session: sessionCode || '', reposition: !!opts.reposition });
+  return fetch('/api/remote/launch-player', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+      if (!j || !j.ok) {
+        const msg = (j && j.error) ? j.error : 'unknown error';
+        setLaunchStatus('Could not ' + (opts.reposition ? 'move the window' : 'open the player') + ': ' + msg);
+        showToast('Could not ' + (opts.reposition ? 'move the window' : 'open the player') + ': ' + msg);
+        return j;
+      }
+      const where = describeScreen(j.screen && typeof j.screen.index === 'number' ? j.screen.index : launchSettings.screen);
+      let text = (opts.reposition ? 'Player window moved to ' : 'Player opened on ') + where;
+      if (j.mode === 'fullscreen' && j.fullscreen === false) text += ' (fullscreen was refused by Windows, maximized instead)';
+      if (j.warning) text = j.warning;
+      setLaunchStatus(text);
+      showToast(text);
+      if (!opts.reposition) scheduleAutoJoin(1500);
+      return j;
+    })
+    .catch(function(e) {
+      setLaunchStatus('Could not reach the FunLib server: ' + (e && e.message ? e.message : e));
+      showToast('Could not reach the FunLib server');
+      return null;
+    })
+    .then(function(j) { launchBusy = false; setLaunchButtonsBusy(false); return j; });
+}
+
+function renderFillButton(full) {
+  const b = document.getElementById('desktopFillBtn');
+  if (!b) return;
+  b.textContent = full ? 'Fill window: On' : 'Fill window: Off';
+  b.classList.toggle('is-on', !!full);
+}
+
+function closePlayerWindow() {
+  if (launchBusy) return;
+  launchBusy = true;
+  setLaunchButtonsBusy(true);
+  fetch('/api/remote/close-player', { method: 'POST' })
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+      if (j && j.ok) showToast(j.closed ? ('Closed ' + j.closed + ' player window' + (j.closed === 1 ? '' : 's')) : 'No player window is open');
+      else showToast('Could not close the player: ' + ((j && j.error) || 'unknown error'));
+    })
+    .catch(function() { showToast('Could not reach the FunLib server'); })
+    .then(function() { launchBusy = false; setLaunchButtonsBusy(false); });
+}
+
+// Only when the user opted in; at most once per 90 s; never while offline.
+function maybeAutoLaunch() {
+  if (!autoLaunchEnabled()) return;
+  if (!(socket && socket.readyState === WebSocket.OPEN)) return;
+  if (launchBusy || Date.now() - lastAutoLaunchAt < 90000) return;
+  lastAutoLaunchAt = Date.now();
+  launchPlayer({ auto: true });
+}
+
+function openLaunchOptions() {
+  loadLaunchInfo(false).then(function() {
+    openSheet(function() {
+      const screens = launchInfo && Array.isArray(launchInfo.screens) ? launchInfo.screens : [];
+      const browsers = launchInfo && Array.isArray(launchInfo.browsers) ? launchInfo.browsers : [];
+      const items = [];
+      items.push({ label: 'Screen', static: true });
+      if (!screens.length) items.push({ label: 'Could not read the screens', sub: (launchInfo && launchInfo.error) || 'Is FunLib running on Windows?', static: true });
+      items.push({ label: 'Primary screen', sub: 'Whatever Windows marks as main', active: launchSettings.screen < 0, keepOpen: true,
+        onClick: function() { launchSettings.screen = -1; saveLaunchSettings(); } });
+      screens.forEach(function(s) {
+        items.push({ label: 'Screen ' + (s.index + 1) + (s.primary ? ' (primary)' : ''), sub: s.width + ' × ' + s.height + ' at ' + s.x + ',' + s.y,
+          active: launchSettings.screen === s.index, keepOpen: true,
+          onClick: function() { launchSettings.screen = s.index; saveLaunchSettings(); } });
+      });
+      items.push({ separator: true });
+      items.push({ label: 'Window', static: true });
+      WINDOW_PRESETS.forEach(function(p) {
+        const active = p.mode === 'window'
+          ? (launchSettings.mode === 'window' && launchSettings.width === p.width && launchSettings.height === p.height)
+          : launchSettings.mode === p.mode;
+        items.push({ label: p.label, sub: p.sub, active: active, keepOpen: true,
+          onClick: function() {
+            launchSettings.mode = p.mode;
+            if (p.mode === 'window') { launchSettings.width = p.width; launchSettings.height = p.height; }
+            saveLaunchSettings();
+          } });
+      });
+      items.push({ separator: true });
+      items.push({ label: 'Player fills the window', sub: 'Hide the page chrome so the video / visualisation covers the whole window', active: launchSettings.view !== 'normal', keepOpen: true,
+        onClick: function() { launchSettings.view = launchSettings.view === 'normal' ? 'full' : 'normal'; saveLaunchSettings(); } });
+      items.push({ separator: true });
+      items.push({ label: 'Start volume', static: true });
+      VOLUME_PRESETS.forEach(function(v) {
+        items.push({ label: v === 0 ? 'Muted' : (v + '%'), active: launchSettings.volume === v, keepOpen: true,
+          onClick: function() { launchSettings.volume = v; saveLaunchSettings(); } });
+      });
+      if (browsers.length) {
+        items.push({ separator: true });
+        items.push({ label: 'Browser', static: true });
+        items.push({ label: 'Default browser', sub: launchInfo.defaultBrowser && launchInfo.defaultBrowser !== 'default' ? launchInfo.defaultBrowser : 'System default', active: !launchSettings.browser || launchSettings.browser === 'default', keepOpen: true,
+          onClick: function() { launchSettings.browser = 'default'; saveLaunchSettings(); } });
+        browsers.forEach(function(b) {
+          items.push({ label: b.name, sub: 'Opens as an app window (no tabs)', active: launchSettings.browser === b.id, keepOpen: true,
+            onClick: function() { launchSettings.browser = b.id; saveLaunchSettings(); } });
+        });
+      }
+      items.push({ separator: true });
+      items.push({ label: 'Auto-open when no player is online', sub: 'The phone opens the player on the PC by itself', active: autoLaunchEnabled(), keepOpen: true,
+        onClick: function() { setLaunchLocal({ autoLaunch: !autoLaunchEnabled() }); } });
+      return {
+        title: 'Player window',
+        subtitle: 'Where and how the player opens on the PC',
+        items: items,
+        footer: { buttons: [
+          { label: 'Open player', onClick: function() { launchPlayer(); } },
+          { label: 'Move open window', onClick: function() { launchPlayer({ reposition: true }); } }
+        ] }
+      };
+    });
+  });
+}
+
+(function() {
+  const bind = function(id, fn) { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+  bind('launchPlayerBtn', function() { launchPlayer(); });
+  bind('desktopLaunchBtn', function() { launchPlayer(); });
+  bind('launchOptionsBtn', openLaunchOptions);
+  bind('desktopWindowBtn', openLaunchOptions);
+  bind('desktopCloseBtn', function() { if (confirm('Close the player window on the PC?')) closePlayerWindow(); });
+  bind('desktopFillBtn', function() {
+    const full = !!(latestState && latestState.viewMode === 'full');
+    holdControl('view_mode', full ? 0 : 1);
+    sendCommand('set_view', { mode: full ? 'normal' : 'full' });
+    renderFillButton(!full);
+  });
+  const vol = document.getElementById('volumeInput');
+  const volValue = document.getElementById('volumeValue');
+  if (vol) {
+    vol.addEventListener('input', function() {
+      const v = Number(vol.value);
+      if (volValue) volValue.textContent = Math.round(v) + '%';
+      holdControl('volume', v);
+      debounceCommand('volume', 'set_volume', { value: v / 100 }, 70);
+    });
+  }
+  // Warm the screen list once so the options sheet opens instantly.
+  setTimeout(function() { loadLaunchInfo(false); }, 1500);
+})();
+
+function connectSocket() {
+  if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
+
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  socket = new WebSocket(socketUrl());
+
+  socket.addEventListener('open', function() {
+    updateSocketStatus(true);
+    // The hydration snapshot that follows a join carries the player's LAST
+    // notice; re-arm the 15 s freshness rule so a stale one isn't toasted.
+    lastNoticeTag = null;
+    noticeHydrated = false;
+    if (sessionCode) sendMessage({ type: 'join', role: 'controller', session: sessionCode });
+    else scheduleAutoJoin(0);
+  });
+
+  socket.addEventListener('message', function(event) {
+    let msg = null;
+    try { msg = JSON.parse(event.data); } catch (error) { return; }
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'hello') {
+      if (typeof msg.id === 'string' && msg.id) myRemoteId = msg.id;
+      return;
+    }
+
+    if (msg.type === 'joined') {
+      if (typeof msg.id === 'string' && msg.id) myRemoteId = msg.id;
+      setExplicitPresence(!!msg.playerConnected);
+      setJoinCollapsed(true);
+      // Our session has no player (tab closed / new code): look for one.
+      if (msg.playerConnected) cancelAutoJoin(); else scheduleAutoJoin(1500);
+      return;
+    }
+
+    if (msg.type === 'presence') {
+      setExplicitPresence(!!msg.playerConnected);
+      if (msg.playerConnected) cancelAutoJoin(); else scheduleAutoJoin(3000);
+      if (playerPollTimer) refreshPlayerList();
+      return;
+    }
+
+    if (msg.type === 'reply') {
+      settleRpc(msg);
+      return;
+    }
+
+    if (msg.type === 'error') {
+      // A refused command never gets a `reply`; settle the pending call now
+      // instead of letting it sit until its timer (60 s for queue builds).
+      const text = msg.message ? String(msg.message) : '';
+      const offline = /player is offline/i.test(text);
+      let consumed = false;
+      if (msg.reqId && rpcPending.has(msg.reqId)) {
+        settleRpc({ reqId: msg.reqId, ok: false, error: text || 'Rejected by server' });
+        consumed = true;
+      } else if (offline && rpcPending.size) {
+        // Relay without a reqId echo: with no player attached none of the
+        // in-flight commands can be answered any more.
+        rejectAllRpc(text);
+        consumed = true;
+      }
+      if (offline) setExplicitPresence(false);
+      // rpc callers toast their own rejection; only toast what nobody consumed.
+      if (text && !consumed) showToast(text);
+      return;
+    }
+
+    if (msg.type === 'state') {
+      applyIncomingState(msg.state || {});
+      return;
+    }
+  });
+
+  socket.addEventListener('close', function() {
+    updateSocketStatus(false);
+    updatePlayerPresence(false);
+    playerPresenceExplicit = null;
+    myRemoteId = null;
+    setJoinCollapsed(false);
+    rejectAllRpc('Bridge disconnected');
+    // Don't keep extrapolating the play-head against a dead connection — freeze
+    // it until a fresh state arrives after reconnect.
+    playbackPaused = true;
+    stopPlayheadLoop();
+    reconnectTimer = setTimeout(connectSocket, 1500);
+  });
+
+  socket.addEventListener('error', function() {});
+}
+
+// Merge one `state` delta into latestState and re-render. Shared by the
+// socket handler and the window.__testInjectState test hook.
+function applyIncomingState(incoming) {
+      const merged = Object.assign({}, latestState || {}, incoming);
+      // The player only ships the (heavy) `timeline` object when it actually
+      // changes; intermediate pushes omit it to save bandwidth. But it always
+      // ships `timelineKey`. So: if this push carried a fresh `timeline`, take
+      // it. Otherwise keep whatever we had — UNLESS the player's timelineKey no
+      // longer matches the timeline we're holding, in which case ours is stale
+      // (e.g. the track just switched and the new funscripts haven't finished
+      // loading on the player yet). Replace it with a "pending" placeholder so
+      // we stop showing the previous track's waveform, and wait for the next
+      // push that does carry the matching timeline.
+      if (!Object.prototype.hasOwnProperty.call(incoming, 'timeline')) {
+        const haveTimeline = latestState && latestState.timeline;
+        const haveKey = haveTimeline && typeof haveTimeline.key !== 'undefined' ? String(haveTimeline.key) : null;
+        const wantKey = typeof incoming.timelineKey !== 'undefined'
+          ? (incoming.timelineKey == null ? 'none' : String(incoming.timelineKey))
+          : haveKey;
+        if (haveKey !== null && wantKey !== null && haveKey !== wantKey) {
+          merged.timeline = (wantKey === 'none' || wantKey === '') ? null : { key: wantKey, pending: true, axes: [], heatmap: [] };
+        } else {
+          merged.timeline = haveTimeline || null;
+        }
+      }
+      latestState = merged;
+      // Rebase the local play-head clock on every push, then either keep the
+      // smooth loop running (playing) or let renderState draw the final frame
+      // and stop animating (paused).
+      noteStateTiming(merged);
+      // Only live pushes reach us through the relay, except the hydration
+      // snapshot after `joined` — never override an explicit "offline" here.
+      if (playerPresenceExplicit !== false) updatePlayerPresence(true);
+      renderState();
+      handleNotice(merged);
+      if (playbackPaused) stopPlayheadLoop();
+      else startPlayheadLoop();
+}
+
+function ensureAxisCards() {
+  if (Object.keys(axisControls).length > 0) return;
+
+  AXES.forEach(function(axis) {
+    const details = document.createElement('details');
+    details.className = 'axis-item';
+    details.innerHTML = [
+      '<summary class="axis-summary">',
+      '  <div class="axis-name"><span>' + axis.id + ' - ' + axis.name + '</span><span class="axis-tag" data-role="loaded">Idle</span></div>',
+      '  <div class="axis-live" data-role="live">0%</div>',
+      '</summary>',
+      '<div class="axis-body">',
+      '  <label class="axis-row">',
+      '    <div class="axis-row-head"><span>Min</span><strong data-role="minValue">0</strong></div>',
+      '    <input data-role="minInput" class="axis-range" type="range" min="0" max="100" step="1" value="0">',
+      '  </label>',
+      '  <label class="axis-row">',
+      '    <div class="axis-row-head"><span>Max</span><strong data-role="maxValue">100</strong></div>',
+      '    <input data-role="maxInput" class="axis-range" type="range" min="0" max="100" step="1" value="100">',
+      '  </label>',
+      '  <label class="axis-row">',
+      '    <div class="axis-row-head"><span>Speed</span><strong data-role="speedValue">1.0x</strong></div>',
+      '    <input data-role="speedInput" class="axis-range" type="range" min="0.1" max="3" step="0.1" value="1">',
+      '  </label>',
+      '  <label class="axis-row">',
+      '    <div class="axis-row-head"><span>Offset</span><strong data-role="offsetValue">0 ms</strong></div>',
+      '    <input data-role="offsetInput" class="axis-range" type="range" min="-500" max="500" step="10" value="0">',
+      '  </label>',
+      '  <label class="axis-toggle"><span>Invert Axis</span><input data-role="invertInput" type="checkbox"></label>',
+      '</div>'
+    ].join('');
+    els.axisList.appendChild(details);
+
+    // Accordion: opening one axis closes the others so the list stays short.
+    details.addEventListener('toggle', function() {
+      if (!details.open) return;
+      els.axisList.querySelectorAll('details.axis-item[open]').forEach(function(node) {
+        if (node !== details) node.open = false;
+      });
+    });
+
+    const refs = {
+      root: details,
+      loaded: details.querySelector('[data-role="loaded"]'),
+      live: details.querySelector('[data-role="live"]'),
+      minInput: details.querySelector('[data-role="minInput"]'),
+      minValue: details.querySelector('[data-role="minValue"]'),
+      maxInput: details.querySelector('[data-role="maxInput"]'),
+      maxValue: details.querySelector('[data-role="maxValue"]'),
+      speedInput: details.querySelector('[data-role="speedInput"]'),
+      speedValue: details.querySelector('[data-role="speedValue"]'),
+      offsetInput: details.querySelector('[data-role="offsetInput"]'),
+      offsetValue: details.querySelector('[data-role="offsetValue"]'),
+      invertInput: details.querySelector('[data-role="invertInput"]')
+    };
+
+    refs.minInput.addEventListener('input', function() {
+      const v = Number(refs.minInput.value);
+      refs.minValue.textContent = refs.minInput.value;
+      holdControl(axis.id + '_min', v);
+      debounceCommand(axis.id + '_min', 'set_axis_setting', { axisId: axis.id, key: 'min', value: v }, 70);
+    });
+    refs.maxInput.addEventListener('input', function() {
+      const v = Number(refs.maxInput.value);
+      refs.maxValue.textContent = refs.maxInput.value;
+      holdControl(axis.id + '_max', v);
+      debounceCommand(axis.id + '_max', 'set_axis_setting', { axisId: axis.id, key: 'max', value: v }, 70);
+    });
+    refs.speedInput.addEventListener('input', function() {
+      const v = Number(refs.speedInput.value);
+      refs.speedValue.textContent = v.toFixed(1) + 'x';
+      holdControl(axis.id + '_speed', v);
+      debounceCommand(axis.id + '_speed', 'set_axis_setting', { axisId: axis.id, key: 'speed', value: v }, 70);
+    });
+    refs.offsetInput.addEventListener('input', function() {
+      const v = Number(refs.offsetInput.value);
+      refs.offsetValue.textContent = refs.offsetInput.value + ' ms';
+      holdControl(axis.id + '_offset', v);
+      debounceCommand(axis.id + '_offset', 'set_axis_setting', { axisId: axis.id, key: 'offset', value: v }, 70);
+    });
+    refs.invertInput.addEventListener('change', function() {
+      holdControl(axis.id + '_invert', refs.invertInput.checked);
+      sendCommand('set_axis_setting', { axisId: axis.id, key: 'invert', value: refs.invertInput.checked });
+    });
+
+    axisControls[axis.id] = refs;
+  });
+}
+
+function setInputIfIdle(input, value) {
+  if (!input) return;
+  const active = document.activeElement === input || input.matches(':active');
+  if (!active) input.value = String(value);
+}
+
+function resizeTimelineCanvas() {
+  const rect = els.timelineShell.getBoundingClientRect();
+  // Hidden view (Library/Queue tab): no layout box. Keep the current bitmap
+  // and cached static layer instead of collapsing them to 1px.
+  if (!rect.width) return;
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.max(1, Math.round(rect.width * dpr));
+  const height = Math.max(1, Math.round(180 * dpr));
+  if (els.timelineCanvas.width !== width || els.timelineCanvas.height !== height) {
+    els.timelineCanvas.width = width;
+    els.timelineCanvas.height = height;
+    // Visible canvas was resized — the cached static layer no longer matches.
+    renderedTimelineStaticKey = '__never__';
+  }
+}
+
+function renderTimelineLegend(timeline) {
+  const key = timeline && typeof timeline.key !== 'undefined' ? String(timeline.key) : 'none';
+  if (key === renderedTimelineLegendKey) return;
+  renderedTimelineLegendKey = key;
+  els.timelineLegend.innerHTML = '';
+  if (!timeline || timeline.pending || !Array.isArray(timeline.axes) || timeline.axes.length === 0) return;
+
+  timeline.axes.forEach(function(axis) {
+    const chip = document.createElement('div');
+    chip.className = 'legend-chip';
+    const swatch = document.createElement('span');
+    swatch.className = 'legend-swatch';
+    swatch.style.background = axis.color || '#94a3b8';
+    const label = document.createElement('span');
+    label.textContent = axis.id + ' - ' + axis.name;
+    chip.appendChild(swatch);
+    chip.appendChild(label);
+    els.timelineLegend.appendChild(chip);
+  });
+}
+
+// Render the heavy, unchanging part of the waveform (background, heatmap, grid,
+// time ticks, every axis polyline) once into an offscreen canvas. Re-run only
+// when the timeline identity or the canvas size changes.
+function rebuildTimelineStatic(timeline, duration) {
+  const w = els.timelineCanvas.width;
+  const h = els.timelineCanvas.height;
+  const dpr = window.devicePixelRatio || 1;
+  const cw = w / dpr;
+  const ch = h / dpr;
+
+  if (!timelineStaticCanvas) {
+    timelineStaticCanvas = document.createElement('canvas');
+    timelineStaticCtx = timelineStaticCanvas.getContext('2d');
+  }
+  if (timelineStaticCanvas.width !== w || timelineStaticCanvas.height !== h) {
+    timelineStaticCanvas.width = w;
+    timelineStaticCanvas.height = h;
+  }
+
+  const ctx = timelineStaticCtx;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cw, ch);
+
+  ctx.fillStyle = '#0a1220';
+  ctx.fillRect(0, 0, cw, ch);
+
+  if (Array.isArray(timeline.heatmap) && timeline.heatmap.length > 0) {
+    ctx.globalAlpha = 0.45;
+    const segW = cw / timeline.heatmap.length;
+    for (let i = 0; i < timeline.heatmap.length; i++) {
+      ctx.fillStyle = timeline.heatmap[i];
+      ctx.fillRect(i * segW, 0, segW + 1, ch);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i <= 10; i++) {
+    const y = (i / 10) * ch;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(cw, y);
+    ctx.stroke();
+  }
+
+  const interval = duration > 300 ? 60 : duration > 60 ? 10 : 5;
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.font = '10px sans-serif';
+  for (let t = 0; t <= duration; t += interval) {
+    const x = (t / duration) * cw;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, ch);
+    ctx.stroke();
+    ctx.fillText(formatTime(t), x + 2, ch - 4);
+  }
+
+  if (Array.isArray(timeline.axes)) {
+    timeline.axes.forEach(function(axis) {
+      ctx.strokeStyle = axis.color || '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.8;
+
+      if (Array.isArray(axis.actions) && axis.actions.length > 1) {
+        ctx.beginPath();
+        for (let i = 0; i < axis.actions.length; i++) {
+          const action = axis.actions[i];
+          const at = Array.isArray(action) ? Number(action[0]) : Number(action.at);
+          const pos = Array.isArray(action) ? Number(action[1]) : Number(action.pos);
+          const x = (Math.max(0, at) / 1000 / duration) * cw;
+          const y = ch - (Math.max(0, Math.min(100, pos)) / 100) * ch;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        return;
+      }
+
+      if (!Array.isArray(axis.points) || axis.points.length < 2) {
+        ctx.globalAlpha = 1;
+        return;
+      }
+
+      ctx.beginPath();
+      for (let i = 0; i < axis.points.length; i++) {
+        const x = (i / (axis.points.length - 1)) * cw;
+        const y = ch - (axis.points[i] / 100) * ch;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  renderedTimelineStaticW = w;
+  renderedTimelineStaticH = h;
+}
+
+function drawTimeline() {
+  resizeTimelineCanvas();
+  const state = latestState || {};
+  const timeline = state.timeline;
+  const duration = getTimelineDuration(state);
+  const currentTime = getDisplayedCurrentTime(state);
+  const key = timeline && typeof timeline.key !== 'undefined' ? String(timeline.key) : 'none';
+  activeTimelineKey = key;
+
+  // Pending: the player told us the track changed but hasn't shipped the new
+  // waveform yet. Show the "loading" overlay instead of stale lines.
+  if (timeline && timeline.pending) {
+    els.timelineEmpty.textContent = 'Loading script timeline…';
+    els.timelineEmpty.style.display = 'flex';
+    renderTimelineLegend(timeline);
+    timelineCtx.setTransform(1, 0, 0, 1, 0, 0);
+    timelineCtx.clearRect(0, 0, els.timelineCanvas.width, els.timelineCanvas.height);
+    renderedTimelineStaticKey = '__never__';
+    return;
+  }
+
+  if (!timeline || !Array.isArray(timeline.axes) || timeline.axes.length === 0 || !duration) {
+    els.timelineEmpty.textContent = 'Waiting for a loaded script timeline.';
+    els.timelineEmpty.style.display = 'flex';
+    renderTimelineLegend(null);
+    timelineCtx.setTransform(1, 0, 0, 1, 0, 0);
+    timelineCtx.clearRect(0, 0, els.timelineCanvas.width, els.timelineCanvas.height);
+    renderedTimelineStaticKey = '__never__';
+    return;
+  }
+
+  els.timelineEmpty.style.display = 'none';
+  renderTimelineLegend(timeline);
+
+  // (Re)build the cached static layer only when the timeline identity or the
+  // canvas dimensions changed.
+  const staticTag = key + '@' + els.timelineCanvas.width + 'x' + els.timelineCanvas.height + '#' + duration;
+  if (staticTag !== renderedTimelineStaticKey) {
+    rebuildTimelineStatic(timeline, duration);
+    renderedTimelineStaticKey = staticTag;
+  }
+
+  const dpr = window.devicePixelRatio || 1;
+  const w = els.timelineCanvas.width / dpr;
+  const h = els.timelineCanvas.height / dpr;
+
+  // Blit the cached layer 1:1 (it was rendered at device pixel resolution).
+  timelineCtx.setTransform(1, 0, 0, 1, 0, 0);
+  timelineCtx.clearRect(0, 0, els.timelineCanvas.width, els.timelineCanvas.height);
+  if (timelineStaticCanvas) timelineCtx.drawImage(timelineStaticCanvas, 0, 0);
+  timelineCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Loop range overlay — fill the [A, B] band, then draw both handles. Prefer
+  // a live drag preview if the user is currently dragging; otherwise show the
+  // committed range stored in `loopRange`.
+  let overlayStart = null;
+  let overlayEnd = null;
+  let overlayActive = false;
+  if (rangeDrag && rangeDrag.kind === 'create' && rangeDrag.start != null && rangeDrag.end != null) {
+    overlayStart = Math.min(rangeDrag.start, rangeDrag.end);
+    overlayEnd = Math.max(rangeDrag.start, rangeDrag.end);
+    overlayActive = false;
+  } else if (loopRange) {
+    overlayStart = loopRange.start;
+    overlayEnd = loopRange.end;
+    overlayActive = loopMode === 'range';
+  }
+
+  if (overlayStart != null && overlayEnd != null && duration > 0 && overlayEnd > overlayStart) {
+    const aX = timeToCanvasX(overlayStart, w);
+    const bX = timeToCanvasX(overlayEnd, w);
+    timelineCtx.fillStyle = overlayActive ? 'rgba(245,158,11,0.22)' : 'rgba(245,158,11,0.14)';
+    timelineCtx.fillRect(aX, 0, Math.max(1, bX - aX), h);
+    timelineCtx.strokeStyle = overlayActive ? '#fbbf24' : 'rgba(251,191,36,0.6)';
+    timelineCtx.lineWidth = 2;
+    timelineCtx.beginPath();
+    timelineCtx.moveTo(aX, 0); timelineCtx.lineTo(aX, h);
+    timelineCtx.moveTo(bX, 0); timelineCtx.lineTo(bX, h);
+    timelineCtx.stroke();
+    // Labels on the handles
+    timelineCtx.fillStyle = '#fde68a';
+    timelineCtx.font = 'bold 11px sans-serif';
+    timelineCtx.fillText('A', Math.min(Math.max(0, aX + 3), w - 10), 12);
+    timelineCtx.fillText('B', Math.min(Math.max(0, bX + 3), w - 10), 12);
+  }
+
+  const playheadX = duration > 0 ? (currentTime / duration) * w : 0;
+  timelineCtx.strokeStyle = '#ffffff';
+  timelineCtx.lineWidth = 2;
+  timelineCtx.beginPath();
+  timelineCtx.moveTo(playheadX, 0);
+  timelineCtx.lineTo(playheadX, h);
+  timelineCtx.stroke();
+}
+
+// ---- Queue list: keyed reconciliation --------------------------------------
+// The player ships the whole queueItems array (up to ~6k rows, ~1 MB) every
+// time queueKey changes — and a single ▲ / ▼ / ✕ tap changes it. Rebuilding the
+// list DOM per tap costs seconds on a phone and drops the scroll position, so
+// rows live in a map keyed by item id and are reconciled in place: rows are
+// moved with insertBefore only when out of place, new ids get new rows, vanished
+// ids are dropped, and only fields that actually changed are written. Builds
+// that need more than QUEUE_CHUNK_THRESHOLD new rows are spread over animation
+// frames; a newer render bumps queueRenderGen so a stale pass stops early.
+const QUEUE_CHUNK_THRESHOLD = 800;
+const QUEUE_CHUNK_SIZE = 300;
+const QUEUE_PLACEHOLDER_THUMB = '/svg/EroDeck_CodeReady.svg';
+const queueRows = new Map();   // item id -> row element currently in #queueList
+let queueListKeyed = true;     // false after an unkeyed (duplicate-id) rebuild
+let queueRenderGen = 0;        // bumped per render; stale chunked passes bail out
+let queueActiveIndex = -1;     // highlight wanted by the latest state
+let queueActiveRow = null;     // the one row carrying .active (or null)
+// Test/diagnostic hook: what the last reconcile did and how long it took.
+window.__queueRenderStats = { mode: '', ms: 0, created: 0, moved: 0, removed: 0, frames: 0, done: true };
+
+function queueItemKey(item) {
+  return item && item.id != null ? String(item.id) : null;
+}
+
+function resetQueueRows() {
+  queueRenderGen++;
+  queueRows.clear();
+  queueActiveRow = null;
+  queueListKeyed = true;
+  els.queueList.innerHTML = '';
+}
+
+function setQueueActiveRow(row) {
+  if (queueActiveRow === row) return;
+  if (queueActiveRow) queueActiveRow.classList.remove('active');
+  queueActiveRow = row;
+  if (row) row.classList.add('active');
+}
+
+// Highlight the row whose queue index is activeIndex. Rows sit in index order,
+// so children[activeIndex] is the usual hit; scan only if the list disagrees
+// (mid chunked build, or a stale snapshot).
+function applyQueueHighlight(activeIndex) {
+  const list = els.queueList;
+  if (queueActiveRow && queueActiveRow.parentNode !== list) queueActiveRow = null;
+  if (queueActiveRow && queueActiveRow._q.index === activeIndex) return;
+  if (activeIndex < 0) { setQueueActiveRow(null); return; }
+  let row = list.children[activeIndex] || null;
+  if (!row || !row._q || row._q.index !== activeIndex) {
+    row = null;
+    const kids = list.children;
+    for (let i = 0; i < kids.length; i++) {
+      if (kids[i]._q && kids[i]._q.index === activeIndex) { row = kids[i]; break; }
+    }
+  }
+  setQueueActiveRow(row);
+}
+
+function makeQueueAct(row, label, title, danger, onTap) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'queue-act' + (danger ? ' danger' : '');
+  b.textContent = label;
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.addEventListener('click', function(event) {
+    event.stopPropagation();
+    // Read the index at tap time: a reused row may have moved since it was built.
+    onTap(Number(row.dataset.index));
+  });
+  return b;
+}
+
+// Rows are divs (role=button) rather than <button>s so the ▲ ▼ ✕ controls can
+// nest inside them. Handlers never capture the item: they read the row's
+// current dataset.index so a reused row sends the right index after moves.
+function buildQueueRow(item, pos, lastIndex) {
+  const row = document.createElement('div');
+  row.className = 'queue-item';
+  row.setAttribute('role', 'button');
+  row.tabIndex = 0;
+
+  const thumb = document.createElement('img');
+  thumb.className = 'queue-thumb';
+  thumb.loading = 'lazy';
+  thumb.decoding = 'async';
+  thumb.alt = '';
+
+  const main = document.createElement('div');
+  main.className = 'queue-main';
+  const name = document.createElement('div');
+  name.className = 'queue-name';
+  const meta = document.createElement('div');
+  meta.className = 'queue-meta';
+  const indexEl = document.createElement('span');
+  indexEl.className = 'queue-index';
+  const badge = document.createElement('span');
+  badge.className = 'queue-badge';
+  meta.appendChild(indexEl);
+  meta.appendChild(badge);
+
+  const foot = document.createElement('div');
+  foot.className = 'queue-foot';
+  foot.appendChild(meta);
+  main.appendChild(name);
+  main.appendChild(foot);
+
+  const actions = document.createElement('div');
+  actions.className = 'queue-actions';
+  const up = makeQueueAct(row, '▲', 'Move up', false, function(idx) {
+    sendCommand('queue_move', { from: idx, to: idx - 1 });
+  });
+  const down = makeQueueAct(row, '▼', 'Move down', false, function(idx) {
+    sendCommand('queue_move', { from: idx, to: idx + 1 });
+  });
+  actions.appendChild(up);
+  actions.appendChild(down);
+  actions.appendChild(makeQueueAct(row, '✕', 'Remove', true, function(idx) {
+    sendCommand('queue_remove', { index: idx });
+  }));
+  foot.appendChild(actions);
+  row.appendChild(thumb);
+  row.appendChild(main);
+
+  function jump() { sendCommand('play_queue_index', { index: Number(row.dataset.index) }); }
+  row.addEventListener('click', jump);
+  row.addEventListener('keydown', function(event) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      jump();
+    }
+  });
+
+  // Child refs + last-applied values so updateQueueRow only writes real changes.
+  row._q = {
+    index: -1, title: null, thumb: null, scriptOnly: null, upOff: null, downOff: null,
+    thumbEl: thumb, nameEl: name, indexEl: indexEl, badgeEl: badge, upEl: up, downEl: down
+  };
+  updateQueueRow(row, item, pos, lastIndex);
+  if (queueActiveIndex >= 0 && row._q.index === queueActiveIndex) setQueueActiveRow(row);
+  return row;
+}
+
+function updateQueueRow(row, item, pos, lastIndex) {
+  const q = row._q;
+  const index = typeof item.index === 'number' ? item.index : pos;
+  if (q.index !== index) {
+    q.index = index;
+    row.dataset.index = String(index);
+    q.indexEl.textContent = '#' + (index + 1);
+  }
+  const title = item.title || 'Untitled';
+  if (q.title !== title) { q.title = title; q.nameEl.textContent = title; }
+  const thumb = item.thumbnailUrl || QUEUE_PLACEHOLDER_THUMB;
+  if (q.thumb !== thumb) { q.thumb = thumb; q.thumbEl.src = thumb; }
+  const scriptOnly = !!item.scriptOnly;
+  if (q.scriptOnly !== scriptOnly) { q.scriptOnly = scriptOnly; q.badgeEl.textContent = scriptOnly ? 'Script Only' : 'Video'; }
+  const upOff = pos === 0;
+  if (q.upOff !== upOff) { q.upOff = upOff; q.upEl.disabled = upOff; }
+  const downOff = pos === lastIndex;
+  if (q.downOff !== downOff) { q.downOff = downOff; q.downEl.disabled = downOff; }
+}
+
+// Diff queueItems against the rendered rows by id and patch the DOM in place.
+// Walks the new order with a cursor over the live children: a row already at
+// the cursor is skipped, any other existing row is insertBefore'd the cursor,
+// and runs of new rows are batched into one fragment insert.
+function reconcileQueueRows(queueItems) {
+  const list = els.queueList;
+  const n = queueItems.length;
+  const lastIndex = n - 1;
+  const gen = ++queueRenderGen;
+  const t0 = performance.now();
+  const stats = window.__queueRenderStats;
+  stats.mode = 'reconcile'; stats.ms = 0; stats.created = 0; stats.moved = 0; stats.removed = 0; stats.frames = 0; stats.done = false;
+
+  // Ids must be unique (and present) to reconcile; otherwise rebuild unkeyed
+  // for this frame and reconcile again once the ids are sane.
+  const keys = new Array(n);
+  const wanted = new Set();
+  let unique = true;
+  for (let i = 0; i < n; i++) {
+    const k = queueItemKey(queueItems[i]);
+    if (k === null || wanted.has(k)) { unique = false; break; }
+    wanted.add(k);
+    keys[i] = k;
+  }
+  if (!unique || !queueListKeyed) {
+    queueRows.clear();
+    setQueueActiveRow(null);
+    list.innerHTML = '';
+    queueListKeyed = unique;
+    stats.mode = 'rebuild';
+  }
+  const scrollTop = list.scrollTop;
+
+  // 1. Drop rows whose id vanished (frees the map entry with the element).
+  if (queueRows.size) {
+    queueRows.forEach(function(row, k) {
+      if (wanted.has(k)) return;
+      if (row === queueActiveRow) queueActiveRow = null;
+      list.removeChild(row);
+      queueRows.delete(k);
+      stats.removed++;
+    });
+  }
+
+  let newCount = n;
+  if (unique) {
+    newCount = 0;
+    for (let i = 0; i < n; i++) if (!queueRows.has(keys[i])) newCount++;
+  }
+
+  // 2. Walk the new order. `run` is resumable so large builds can be chunked.
+  let pos = 0;
+  let cursor = list.firstChild;
+  let frag = null;
+  function flush() {
+    if (!frag) return;
+    list.insertBefore(frag, cursor);
+    frag = null;
+  }
+  function run(budget) {
+    let created = 0;
+    while (pos < n) {
+      const item = queueItems[pos];
+      let row = unique ? queueRows.get(keys[pos]) : undefined;
+      if (!row) {
+        if (created >= budget) { flush(); return false; }
+        row = buildQueueRow(item, pos, lastIndex);
+        if (unique) queueRows.set(keys[pos], row);
+        if (!frag) frag = document.createDocumentFragment();
+        frag.appendChild(row);
+        created++;
+        stats.created++;
+        pos++;
+        continue;
+      }
+      flush();
+      updateQueueRow(row, item, pos, lastIndex);
+      if (row === cursor) cursor = cursor.nextSibling;
+      else { list.insertBefore(row, cursor); stats.moved++; }
+      pos++;
+    }
+    flush();
+    // Anything still after the cursor is not in the new list (defensive).
+    while (cursor) {
+      const next = cursor.nextSibling;
+      list.removeChild(cursor);
+      cursor = next;
+    }
+    return true;
+  }
+
+  const chunked = newCount > QUEUE_CHUNK_THRESHOLD;
+  if (chunked) stats.mode += '-chunked';
+  const complete = run(chunked ? QUEUE_CHUNK_SIZE : Infinity);
+  stats.frames = 1;
+  if (list.scrollTop !== scrollTop) list.scrollTop = scrollTop;
+  applyQueueHighlight(queueActiveIndex);
+  stats.ms = performance.now() - t0;
+  if (complete) { stats.done = true; return; }
+
+  // Remaining rows arrive QUEUE_CHUNK_SIZE per animation frame so the phone
+  // stays responsive; a newer render (gen mismatch) cancels this pass.
+  const frame = function() {
+    if (gen !== queueRenderGen) return;
+    const f0 = performance.now();
+    const done = run(QUEUE_CHUNK_SIZE);
+    stats.frames++;
+    stats.ms += performance.now() - f0;
+    applyQueueHighlight(queueActiveIndex);
+    if (done) stats.done = true;
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function renderQueueList(state) {
+  const queueItems = Array.isArray(state.queueItems) ? state.queueItems : [];
+  const queueKey = state.queueKey || 'none';
+  const activeIndex = typeof state.currentQueueIndex === 'number' ? state.currentQueueIndex : -1;
+  const itemCount = queueItems.length;
+
+  els.queuePanelTitle.textContent = state.queueTitle || 'Queue';
+  const headBtns = [els.queueClearBtn, els.queueShuffleBtn, els.queueSaveBtn];
+  headBtns.forEach(function(btn) { if (btn) btn.disabled = itemCount === 0; });
+  queueActiveIndex = activeIndex;
+  if (itemCount === 0) {
+    els.queuePanelSub.textContent = 'No queue loaded on the player right now.';
+    els.queueEmpty.hidden = false;
+    els.queueList.hidden = true;
+    if (queueRows.size || els.queueList.firstChild) resetQueueRows();
+    renderedQueueKey = queueKey;
+    renderedQueueIndex = activeIndex;
+    return;
+  }
+
+  els.queuePanelSub.textContent = activeIndex >= 0
+    ? ('Playing ' + (activeIndex + 1) + ' / ' + itemCount + '. Tap a media item to jump directly to it.')
+    : (itemCount + ' item' + (itemCount === 1 ? '' : 's') + ' loaded. Tap a media item to jump directly to it.');
+  els.queueEmpty.hidden = true;
+  els.queueList.hidden = false;
+
+  if (renderedQueueKey !== queueKey) {
+    reconcileQueueRows(queueItems);
+    renderedQueueKey = queueKey;
+    renderedQueueIndex = activeIndex;
+  } else if (renderedQueueIndex !== activeIndex) {
+    applyQueueHighlight(activeIndex);
+    renderedQueueIndex = activeIndex;
+  }
+}
+
+function renderState() {
+  ensureAxisCards();
+  const state = latestState || {};
+  const title = state.title || 'Waiting for player';
+  els.titleText.textContent = title;
+
+  const duration = Number(state.duration) || 0;
+  const currentTime = getDisplayedCurrentTime(state);
+  lastLabelText = formatTime(currentTime);
+  els.currentTimeLabel.textContent = lastLabelText;
+  els.durationLabel.textContent = formatTime(duration);
+  if (!(seekPreviewActive || document.activeElement === els.seekInput || els.seekInput.matches(':active'))) {
+    els.seekInput.max = duration > 0 ? String(duration) : '0';
+    els.seekInput.value = String(Math.min(currentTime, duration));
+  }
+
+  els.playBtn.textContent = state.paused ? 'Play' : 'Pause';
+  els.prevBtn.disabled = !state.canPrev;
+  els.nextBtn.disabled = !state.canNext;
+
+  els.deviceStateValue.textContent = state.connected ? 'Connected' : 'Offline';
+  els.deviceStateSub.textContent = state.deviceStatus || 'Pair on desktop first, then connect here.';
+  els.deviceBtn.textContent = state.connected ? 'Disconnect SR6' : 'Connect SR6';
+
+  const speed = typeof state.globalSpeed === 'number' ? state.globalSpeed : 1;
+  const offset = typeof state.globalOffset === 'number' ? state.globalOffset : 0;
+  if (!controlHeld('global_speed', speed)) {
+    setInputIfIdle(els.speedInput, speed);
+    els.speedValue.textContent = Number(speed).toFixed(1) + 'x';
+  }
+  if (!controlHeld('global_offset', offset)) {
+    setInputIfIdle(els.offsetInput, offset);
+    els.offsetValue.textContent = Math.round(offset) + ' ms';
+  }
+  if (!controlHeld('view_mode', state.viewMode === 'full' ? 1 : 0)) renderFillButton(state.viewMode === 'full');
+  const volumeInput = document.getElementById('volumeInput');
+  if (volumeInput) {
+    const vol = typeof state.volume === 'number' ? state.volume : 100;
+    if (!controlHeld('volume', vol)) {
+      setInputIfIdle(volumeInput, vol);
+      const vv = document.getElementById('volumeValue');
+      if (vv) vv.textContent = Math.round(vol) + '%';
+    }
+  }
+
+  const loadedSet = new Set(Array.isArray(state.loadedAxes) ? state.loadedAxes : []);
+  const axisSettings = state.axisSettings || {};
+  const axisValues = state.axisValues || {};
+  const loadedCount = loadedSet.size;
+  els.axesSubtitle.textContent = loadedCount > 0
+    ? loadedCount + ' axis' + (loadedCount === 1 ? '' : 'es') + ' loaded. Tap a row to fine-tune min, max, speed, offset, and invert.'
+    : 'No script axes loaded yet. Tap a row to prepare settings anyway.';
+
+  AXES.forEach(function(axis) {
+    const refs = axisControls[axis.id];
+    const settings = Object.assign({}, DEFAULT_AXIS, axisSettings[axis.id] || {});
+    const liveValue = axisValues[axis.id];
+    const isLoaded = loadedSet.has(axis.id);
+
+    refs.loaded.textContent = isLoaded ? 'Loaded' : 'Idle';
+    refs.loaded.classList.toggle('loaded', isLoaded);
+    refs.live.textContent = (typeof liveValue === 'number' ? liveValue : 0) + '%';
+
+    if (!controlHeld(axis.id + '_min', settings.min)) {
+      refs.minValue.textContent = settings.min;
+      setInputIfIdle(refs.minInput, settings.min);
+    }
+    if (!controlHeld(axis.id + '_max', settings.max)) {
+      refs.maxValue.textContent = settings.max;
+      setInputIfIdle(refs.maxInput, settings.max);
+    }
+    if (!controlHeld(axis.id + '_speed', settings.speed)) {
+      refs.speedValue.textContent = Number(settings.speed).toFixed(1) + 'x';
+      setInputIfIdle(refs.speedInput, settings.speed);
+    }
+    if (!controlHeld(axis.id + '_offset', settings.offset)) {
+      refs.offsetValue.textContent = Math.round(settings.offset) + ' ms';
+      setInputIfIdle(refs.offsetInput, settings.offset);
+    }
+    if (!controlHeld(axis.id + '_invert', settings.invert)) {
+      if (!(document.activeElement === refs.invertInput)) refs.invertInput.checked = !!settings.invert;
+    }
+  });
+
+  // Sync loop state from the player — but only when the user isn't actively
+  // dragging a handle/range (otherwise the next push from the player would
+  // clobber the in-progress drag).
+  if (!rangeDrag) {
+    const serverMode = typeof state.loopMode === 'string' ? state.loopMode : 'off';
+    const serverStart = Number(state.loopRangeStart) || 0;
+    const serverEnd = Number(state.loopRangeEnd) || 0;
+    loopMode = serverMode;
+    if (serverEnd > serverStart + 0.05) {
+      loopRange = { start: serverStart, end: serverEnd };
+    } else {
+      loopRange = null;
+      if (loopMode === 'range') loopMode = 'off';
+      if (rangeEditMode && loopMode === 'off') {
+        // keep edit mode so user can finish dragging a new range
+      }
+    }
+    updateLoopUi();
+  }
+
+  // Sync synthesis toggles (respect a short optimistic hold after a tap).
+  if (!controlHeld('synth_borrow', state.borrow ? 1 : 0)) synthBorrow = !!state.borrow;
+  if (!controlHeld('synth_blank_fill', state.blankFill ? 1 : 0)) synthBlankFill = !!state.blankFill;
+  synthBorrowAvailable = !!state.borrowAvailable;
+  updateSynthUi();
+
+  drawTimeline();
+  renderQueueList(state);
+
+  // Compact now-playing line in the tab bar (visible on Library/Queue views).
+  if (els.nowPlayingMini) {
+    if (els.nowPlayingMiniTitle.textContent !== title) els.nowPlayingMiniTitle.textContent = title;
+    els.nowPlayingMini.classList.toggle('is-playing', !!latestState && !state.paused);
+    const miniTime = duration > 0 ? (lastLabelText + ' / ' + formatTime(duration)) : '';
+    if (els.nowPlayingMiniTime.textContent !== miniTime) els.nowPlayingMiniTime.textContent = miniTime;
+  }
+
+  // Hook for remote-library.js (prefs / playlists / history / busy flag).
+  if (typeof window.onRemoteState === 'function') {
+    try { window.onRemoteState(state); } catch (e) { console.error(e); }
+  }
+}
+
+els.joinBtn.addEventListener('click', function() {
+  const nextSession = sanitizeSession(els.sessionInput.value);
+  if (!nextSession) return;
+  setSession(nextSession);
+  connectSocket();
+});
+
+els.sessionInput.addEventListener('keydown', function(event) {
+  if (event.key === 'Enter') els.joinBtn.click();
+});
+
+els.joinCollapsedRow.addEventListener('click', function() {
+  setJoinCollapsed(false);
+});
+
+els.playBtn.addEventListener('click', function() {
+  sendCommand('toggle_play');
+});
+els.prevBtn.addEventListener('click', function() {
+  sendCommand('prev');
+});
+els.nextBtn.addEventListener('click', function() {
+  sendCommand('next');
+});
+els.backBtn.addEventListener('click', function() {
+  sendCommand('seek_relative', { seconds: -5 });
+});
+els.forwardBtn.addEventListener('click', function() {
+  sendCommand('seek_relative', { seconds: 5 });
+});
+
+els.deviceBtn.addEventListener('click', function() {
+  const connected = latestState && latestState.connected;
+  sendCommand(connected ? 'disconnect_device' : 'connect_device');
+});
+
+els.resetBtn.addEventListener('click', function() {
+  sendCommand('reset_all');
+});
+
+els.repeatAllBtn.addEventListener('click', function() {
+  if (loopMode === 'full') {
+    sendLoopMode('off');
+  } else {
+    sendLoopMode('full');
+  }
+  updateLoopUi();
+});
+
+els.rangeModeBtn.addEventListener('click', function() {
+  // If a range already exists and is looping, this toggle pauses the loop
+  // (keeping the range intact). If no range exists, this toggles edit mode so
+  // the user can drag one on the timeline.
+  if (loopRange && loopMode === 'range') {
+    sendLoopMode('off');
+    rangeEditMode = false;
+  } else if (loopRange) {
+    sendLoopMode('range');
+    rangeEditMode = false;
+  } else {
+    rangeEditMode = !rangeEditMode;
+  }
+  updateLoopUi();
+  drawTimeline();
+});
+
+els.clearRangeBtn.addEventListener('click', function() {
+  if (!loopRange) return;
+  sendLoopClear();
+  rangeEditMode = false;
+  updateLoopUi();
+  drawTimeline();
+});
+
+function updateSynthUi() {
+  els.borrowBtn.classList.toggle('is-on', synthBorrow);
+  els.borrowBtn.textContent = 'Random multi-axis' + (synthBorrow ? ': On' : '');
+  els.blankFillBtn.classList.toggle('is-on', synthBlankFill);
+  els.blankFillBtn.textContent = 'Blank-fill' + (synthBlankFill ? ': On' : '');
+  els.synthReadout.textContent = (synthBorrow && !synthBorrowAvailable)
+    ? 'No donor pool on this item — build a queue with multi-axis on, or it applies from the next item.'
+    : ' ';
+}
+els.borrowBtn.addEventListener('click', function() {
+  synthBorrow = !synthBorrow;            // optimistic; server state confirms via renderState
+  holdControl('synth_borrow', synthBorrow);
+  sendCommand('set_borrow', { enabled: synthBorrow });
+  updateSynthUi();
+});
+els.blankFillBtn.addEventListener('click', function() {
+  synthBlankFill = !synthBlankFill;
+  holdControl('synth_blank_fill', synthBlankFill);
+  sendCommand('set_blank_fill', { enabled: synthBlankFill });
+  updateSynthUi();
+});
+
+els.speedInput.addEventListener('input', function() {
+  const v = Number(els.speedInput.value);
+  els.speedValue.textContent = v.toFixed(1) + 'x';
+  holdControl('global_speed', v);
+  debounceCommand('global_speed', 'set_global_speed', { value: v }, 70);
+});
+
+els.offsetInput.addEventListener('input', function() {
+  const v = Number(els.offsetInput.value);
+  els.offsetValue.textContent = v + ' ms';
+  holdControl('global_offset', v);
+  debounceCommand('global_offset', 'set_global_offset', { value: v }, 70);
+});
+
+els.seekInput.addEventListener('pointerdown', function() {
+  beginSeekPreview('slider');
+  updateSeekPreview(Number(els.seekInput.value), { source: 'slider' });
+});
+
+els.seekInput.addEventListener('input', function() {
+  updateSeekPreview(Number(els.seekInput.value), {
+    activate: true,
+    source: 'slider'
+  });
+});
+
+els.seekInput.addEventListener('change', function() {
+  endSeekPreview('slider', Number(els.seekInput.value));
+});
+
+els.seekInput.addEventListener('pointerup', function() {
+  endSeekPreview('slider', Number(els.seekInput.value));
+});
+
+els.seekInput.addEventListener('pointercancel', function() {
+  endSeekPreview('slider', Number(els.seekInput.value));
+});
+
+function commitRangeDrag(finalClientX) {
+  if (!rangeDrag) return;
+  const duration = getTimelineDuration(latestState);
+  const t = duration ? getTimelineSeekTime(finalClientX) : 0;
+
+  if (rangeDrag.kind === 'create') {
+    const a = Math.min(rangeDrag.start, t);
+    const b = Math.max(rangeDrag.start, t);
+    // Reject pinch-tiny ranges so a stray tap doesn't create a useless 0.1s
+    // loop. 0.5s is comfortably above accidental-jitter on a phone.
+    if (b - a >= 0.5 && duration > 0) {
+      sendLoopRange(a, b);
+    }
+  } else if (rangeDrag.kind === 'a' && loopRange) {
+    const a = Math.max(0, Math.min(loopRange.end - 0.1, t));
+    sendLoopRange(a, loopRange.end);
+  } else if (rangeDrag.kind === 'b' && loopRange) {
+    const b = Math.max(loopRange.start + 0.1, Math.min(duration, t));
+    sendLoopRange(loopRange.start, b);
+  }
+  rangeDrag = null;
+  updateLoopUi();
+  drawTimeline();
+}
+
+function cancelRangeDrag() {
+  rangeDrag = null;
+  updateLoopUi();
+  drawTimeline();
+}
+
+// Abort an in-flight timeline seek preview WITHOUT committing a seek — used
+// when the gesture turns out to be a vertical page scroll, or when the browser
+// claims the pointer for native pan-y scrolling and fires pointercancel.
+function cancelTimelineSeekPreview() {
+  timelineSeekCancelled = true;
+  timelinePointerStart = null;
+  // Only tear down the preview this canvas gesture owns - a concurrent
+  // slider-sourced preview (multi-touch) must survive.
+  if (seekPreviewSource === 'timeline') {
+    seekPreviewActive = false;
+    seekPreviewSource = '';
+    seekPreviewTime = null;
+    clearSeekPreviewTimer();
+    renderState();
+  }
+}
+
+els.timelineCanvas.addEventListener('pointerdown', function(event) {
+  const duration = getTimelineDuration(latestState);
+  if (!duration) return;
+
+  // 1) Existing range? Let user grab a handle to adjust it.
+  const handle = findRangeHandleAt(event.clientX);
+  if (handle) {
+    timelinePointerId = event.pointerId;
+    if (els.timelineCanvas.setPointerCapture) els.timelineCanvas.setPointerCapture(event.pointerId);
+    rangeDrag = { kind: handle, start: null, end: null, pointerId: event.pointerId };
+    event.preventDefault();
+    return;
+  }
+
+  // 2) In range-edit mode, drag creates a new range.
+  if (rangeEditMode) {
+    const t = getTimelineSeekTime(event.clientX);
+    timelinePointerId = event.pointerId;
+    if (els.timelineCanvas.setPointerCapture) els.timelineCanvas.setPointerCapture(event.pointerId);
+    rangeDrag = { kind: 'create', start: t, end: t, pointerId: event.pointerId };
+    drawTimeline();
+    event.preventDefault();
+    return;
+  }
+
+  // 3) Otherwise: behave as a seek slider.
+  timelinePointerId = event.pointerId;
+  timelinePointerStart = { x: event.clientX, y: event.clientY };
+  timelineSeekCancelled = false;
+  if (els.timelineCanvas.setPointerCapture) els.timelineCanvas.setPointerCapture(event.pointerId);
+  beginSeekPreview('timeline');
+  updateSeekPreview(getTimelineSeekTime(event.clientX), { activate: true, source: 'timeline' });
+  event.preventDefault();
+});
+
+els.timelineCanvas.addEventListener('pointermove', function(event) {
+  if (timelinePointerId !== null && event.pointerId !== timelinePointerId) return;
+
+  if (rangeDrag) {
+    const duration = getTimelineDuration(latestState);
+    if (!duration) return;
+    const t = getTimelineSeekTime(event.clientX);
+    if (rangeDrag.kind === 'create') {
+      rangeDrag.end = t;
+    } else if (rangeDrag.kind === 'a' && loopRange) {
+      const a = Math.max(0, Math.min(loopRange.end - 0.1, t));
+      loopRange = { start: a, end: loopRange.end };
+    } else if (rangeDrag.kind === 'b' && loopRange) {
+      const b = Math.max(loopRange.start + 0.1, Math.min(duration, t));
+      loopRange = { start: loopRange.start, end: b };
+    }
+    drawTimeline();
+    updateLoopUi();
+    event.preventDefault();
+    return;
+  }
+
+  if (!seekPreviewActive || seekPreviewSource !== 'timeline') return;
+  // Mostly-vertical movement means the user wants to scroll the page, not
+  // scrub: hand the pointer back to the browser and drop the preview.
+  if (timelinePointerStart) {
+    const dx = event.clientX - timelinePointerStart.x;
+    const dy = event.clientY - timelinePointerStart.y;
+    if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 12) {
+      if (els.timelineCanvas.releasePointerCapture && els.timelineCanvas.hasPointerCapture && els.timelineCanvas.hasPointerCapture(event.pointerId)) {
+        els.timelineCanvas.releasePointerCapture(event.pointerId);
+      }
+      timelinePointerId = null;
+      cancelTimelineSeekPreview();
+      return;
+    }
+  }
+  updateSeekPreview(getTimelineSeekTime(event.clientX), { activate: true, source: 'timeline' });
+  event.preventDefault();
+});
+
+els.timelineCanvas.addEventListener('pointerup', function(event) {
+  if (timelinePointerId !== null && event.pointerId !== timelinePointerId) return;
+  if (els.timelineCanvas.releasePointerCapture && els.timelineCanvas.hasPointerCapture && els.timelineCanvas.hasPointerCapture(event.pointerId)) {
+    els.timelineCanvas.releasePointerCapture(event.pointerId);
+  }
+  timelinePointerId = null;
+  timelinePointerStart = null;
+
+  if (rangeDrag) {
+    commitRangeDrag(event.clientX);
+    return;
+  }
+  if (timelineSeekCancelled) {
+    // The gesture became a scroll — never commit a seek from it.
+    timelineSeekCancelled = false;
+    return;
+  }
+  endSeekPreview('timeline', getTimelineSeekTime(event.clientX));
+});
+
+els.timelineCanvas.addEventListener('pointercancel', function(event) {
+  if (timelinePointerId !== null && event.pointerId !== timelinePointerId) return;
+  timelinePointerId = null;
+  if (rangeDrag) {
+    cancelRangeDrag();
+    return;
+  }
+  // With touch-action:pan-y the browser fires pointercancel when it takes the
+  // gesture over as a native scroll — treat that as "abort, don't seek".
+  cancelTimelineSeekPreview();
+});
+
+window.addEventListener('resize', function() {
+  drawTimeline();
+});
+
+// ---- Tabs / sheet / queue header bindings -----------------------------------
+Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn) {
+  btn.addEventListener('click', function() { setRemoteView(btn.dataset.view); });
+});
+els.nowPlayingMini.addEventListener('click', function() { setRemoteView('player'); });
+
+els.sheet.addEventListener('click', function(event) {
+  if (event.target === els.sheet) closeSheet();
+});
+els.sheetCloseBtn.addEventListener('click', function() { closeSheet(); });
+els.sheetBackBtn.addEventListener('click', function() { sheetBack(); });
+document.addEventListener('keydown', function(event) {
+  if (event.key === 'Escape' && sheetIsOpen()) closeSheet();
+});
+// Android back / browser back: close an open sheet and stay on the page. Our
+// entry carries {edSheet:1}; landing anywhere else means it was popped.
+window.addEventListener('popstate', function(event) {
+  sheetHistoryArmed = !!(event.state && event.state.edSheet);
+  if (!sheetHistoryArmed && sheetIsOpen()) {
+    sheetClosingFromPop = true;
+    try { closeSheet(); } finally { sheetClosingFromPop = false; }
+  }
+  if (!sheetHistoryArmed) syncSessionUrl();
+});
+
+els.queueClearBtn.addEventListener('click', function() {
+  if (!window.confirm('Clear the queue on the player?')) return;
+  sendCommand('queue_clear', {});
+  showToast('Queue cleared');
+});
+els.queueShuffleBtn.addEventListener('click', function() {
+  sendCommand('queue_shuffle', {});
+  showToast('Shuffled the rest of the queue');
+});
+els.queueSaveBtn.addEventListener('click', function() {
+  const suggested = (latestState && latestState.queueTitle) ? String(latestState.queueTitle).replace(/\s*🔀\s*$/, '') : 'Queue';
+  const name = window.prompt('Save the current queue as a playlist named:', suggested);
+  if (name === null) return;
+  const trimmed = String(name).trim();
+  if (!trimmed) return;
+  rpc('queue_save_playlist', { name: trimmed }).then(function(result) {
+    const count = result && typeof result.count === 'number' ? result.count : null;
+    // Same wording as the player's notice so showToast's dedupe collapses them.
+    showToast('Saved playlist "' + trimmed + '"' + (count !== null ? ' (' + count + ')' : ''));
+  }).catch(function(err) {
+    showToast('Save failed: ' + err.message);
+  });
+});
+
+// Test hook: feed a state delta exactly as if the player had pushed it.
+window.__testInjectState = function(partial) {
+  applyIncomingState(partial && typeof partial === 'object' ? partial : {});
+  return latestState;
+};
+
+setRemoteView(readStoredView());
+// A reload while the sheet entry was current: this entry is the base now.
+if (history.state && history.state.edSheet) {
+  try { history.replaceState({}, '', window.location.href); } catch (e) {}
+}
+setSession(new URL(window.location.href).searchParams.get('session') || recallSession() || '');
+connectSocket();
+renderState();
+</script>
+<!-- Library / Queue-view logic (uses the globals defined above). -->
+<script src="/player/remote-library.js"></script>
+</body>
+</html>

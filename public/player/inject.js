@@ -1586,10 +1586,6 @@
         '<div id="ed-axes-menu" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:2px;background:#1a1a2e;border:1px solid #333;border-radius:6px;padding:4px 0;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,0.5);max-height:60vh;overflow-y:auto"></div>',
         '</div>',
         '<div class="ed-sep"></div>',
-        '<div id="ed-organize-wrap" style="position:relative">',
-        '<button id="ed-organize-btn"><span style="font-size:14px">&#128193;</span> Organize Files <span style="font-size:10px;opacity:0.6">&#9660;</span></button>',
-        '<div id="ed-organize-menu" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:2px;background:#1a1a2e;border:1px solid #333;border-radius:6px;padding:4px 0;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,0.5);max-height:60vh;overflow-y:auto"></div>',
-        '</div>',
         '<button id="ed-folders-btn"><span style="font-size:14px">&#9881;</span> Folders</button>',
       ].join('');
 
@@ -1935,99 +1931,7 @@
         axesMenu.style.display = axesMenu.style.display === 'none' ? 'block' : 'none';
       });
 
-      // Organize dropdown menu
-      var organizeMenu = document.getElementById('ed-organize-menu');
-      var edFolderSelect = null;
-      // Fetch folder list and add selector if multiple folders
-      fetch('/api/folders').then(function(r) { return r.json(); }).then(function(data) {
-        if (data.folders && data.folders.length > 1) {
-          var selectWrap = document.createElement('div');
-          selectWrap.setAttribute('style', 'padding:6px 12px;border-bottom:1px solid #333;margin-bottom:2px');
-          var opts = '<option value="">All Folders</option>';
-          for (var fi = 0; fi < data.folders.length; fi++) {
-            var folderName = data.folders[fi].replace(/\\/g, '/').replace(/^.*\//, '') || data.folders[fi];
-            opts += '<option value="' + fi + '">[' + fi + '] ' + folderName + '</option>';
-          }
-          selectWrap.innerHTML = '<div style="font-size:11px;color:#71717a;margin-bottom:3px">Target Folder</div>' +
-            '<select id="ed-organize-folder" style="width:100%;background:#0a0a1a;color:#e4e4e7;border:1px solid #444;border-radius:4px;padding:4px 6px;font-size:12px">' + opts + '</select>';
-          organizeMenu.insertBefore(selectWrap, organizeMenu.firstChild);
-          edFolderSelect = selectWrap.querySelector('select');
-        }
-      }).catch(function() {});
-      function getOrganizeUrl(baseUrl) {
-        if (edFolderSelect && edFolderSelect.value !== '') {
-          return baseUrl + (baseUrl.indexOf('?') >= 0 ? '&' : '?') + 'folder=' + edFolderSelect.value;
-        }
-        return baseUrl;
-      }
-      var organizeItems = [
-        { label: 'Organize All (Preview)', desc: 'Preview — no files will be changed', url: '/api/videos/organize-all?dryRun=1', confirm: false },
-        { label: 'Organize All', desc: 'Move files into subfolders + hardlink variants', url: '/api/videos/organize-all', confirm: true },
-        { sep: true },
-        { label: 'Verify Hardlinks', desc: 'Check and repair broken hardlinks', url: '/api/videos/verify-links', confirm: false },
-        { label: 'Fix DB Collisions (Preview)', desc: 'Detect mislinked DB records', url: '/api/videos/fix-collisions?dryRun=1', confirm: false },
-        { sep: true },
-        { label: 'Convert Duplicates (Preview)', desc: 'Preview duplicate-to-hardlink conversion', url: '/api/videos/organize-all?convertDuplicates=1&dryRun=1', confirm: false },
-        { label: 'Convert Duplicates', desc: 'Replace duplicate videos with hardlinks', url: '/api/videos/organize-all?convertDuplicates=1', confirm: true }
-      ];
-      for (var oi = 0; oi < organizeItems.length; oi++) {
-        (function(item) {
-          if (item.sep) {
-            var sep = document.createElement('div');
-            sep.setAttribute('style', 'height:1px;background:#333;margin:4px 0;');
-            organizeMenu.appendChild(sep);
-            return;
-          }
-          var el = document.createElement('div');
-          el.setAttribute('style', 'padding:6px 12px;cursor:pointer;transition:background 0.15s;');
-          el.innerHTML = '<div style="font-size:13px;color:#e4e4e7">' + item.label + '</div>' +
-            '<div style="font-size:11px;color:#71717a;margin-top:1px">' + item.desc + '</div>';
-          el.addEventListener('mouseenter', function() { el.style.background = '#2a2a4e'; });
-          el.addEventListener('mouseleave', function() { el.style.background = ''; });
-          el.addEventListener('click', function() {
-            organizeMenu.style.display = 'none';
-            if (item.confirm && !confirm('Are you sure? This will modify files on disk.')) return;
-            var btn = document.getElementById('ed-organize-btn');
-            if (btn) { btn.style.opacity = '0.5'; btn.style.pointerEvents = 'none'; }
-            showToast(item.label + '...');
-            fetch(getOrganizeUrl(item.url), { method: 'POST' })
-              .then(function(r) { return r.json(); })
-              .then(function(data) {
-                if (btn) { btn.style.opacity = ''; btn.style.pointerEvents = ''; }
-                if (data.error) { showToast('Error: ' + data.error); return; }
-                var parts = [];
-                if (data.dryRun) parts.push('[PREVIEW]');
-                if (data.organized > 0) parts.push(data.organized + ' organized');
-                if (data.variants > 0) parts.push(data.variants + ' variants');
-                if (data.videosLinked > 0) parts.push(data.videosLinked + ' linked');
-                if (data.videosCopied > 0) parts.push(data.videosCopied + ' copied');
-                if (data.videosConverted > 0) parts.push(data.videosConverted + ' copy→link');
-                if (data.linksVerified > 0) parts.push(data.linksVerified + ' links OK');
-                if (data.linksRepaired > 0) parts.push(data.linksRepaired + ' repaired');
-                if (data.duplicatesFound > 0) parts.push(data.duplicatesFound + ' duplicates found');
-                if (data.duplicatesConverted > 0) parts.push(data.duplicatesConverted + ' converted');
-                if (data.collisionsFound > 0) parts.push(data.collisionsFound + ' collisions');
-                if (data.skipped > 0) parts.push(data.skipped + ' skipped');
-                if (data.errors && data.errors.length > 0) parts.push(data.errors.length + ' errors');
-                showToast(parts.join(', ') || 'Nothing to do');
-                console.log('[FunLib] ' + item.label + ' result:', JSON.stringify(data));
-              })
-              .catch(function() {
-                if (btn) { btn.style.opacity = ''; btn.style.pointerEvents = ''; }
-                showToast(item.label + ' failed');
-              });
-          });
-          organizeMenu.appendChild(el);
-        })(organizeItems[oi]);
-      }
-      document.getElementById('ed-organize-btn').addEventListener('click', function(e) {
-        e.stopPropagation();
-        var menu = document.getElementById('ed-organize-menu');
-        menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
-      });
       document.addEventListener('click', function() {
-        var menu = document.getElementById('ed-organize-menu');
-        if (menu) menu.style.display = 'none';
         var smenu = document.getElementById('ed-shuffle-menu');
         if (smenu) smenu.style.display = 'none';
         var pamenu = document.getElementById('ed-playall-menu');

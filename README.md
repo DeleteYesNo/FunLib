@@ -6,7 +6,7 @@ FunLib started as a fork of [EroDeck 0.2.0](https://gitlab.com/Archon-Dev/erodec
 
 ## What it does
 
-- **Library** — scans your media folders, pairs videos with their funscripts (single- and multi-axis, author variants such as `X (Soft)`, modified axis suffixes such as `.suckManual`), keeps a SQLite index, generates thumbnails, and offers organize / verify / fuzzy-match tools.
+- **Library** — scans your media folders, pairs videos with their funscripts (single- and multi-axis, author variants such as `X (Soft)`, modified axis suffixes such as `.suckManual`), keeps a SQLite index, generates thumbnails, reads `funlib.json` sidecars for author / tags / source (see `docs/library-layout.md`) and offers a fuzzy-match tool for scripts whose names do not match their video. FunLib never moves or renames media files; the folder layout is owned by the downloader (FunPairDL).
 - **Player** (`/player/`) — video or script-only playback, multi-axis TCode output over Web Serial (OSR2 / SR6, including Bluetooth SPP), per-axis range / speed / offset / invert, play queue, playlists, history.
   - *Random multi-axis*: single-axis scripts borrow secondary axes synthesized from real multi-axis scripts, clocked to the original L0.
   - *Blank-fill*: idle gaps in L0 are filled with smooth generated motion (several motion motifs).
@@ -37,7 +37,7 @@ Open `http://localhost:3000`, add your media folders under Folders, and let the 
 
 | Path | Role |
 |---|---|
-| `server.js` | HTTP + WebSocket server: media streaming, library DB, scan & funscript matching, organize, thumbnails, remote relay, startup maintenance |
+| `server.js` | HTTP + WebSocket server: media streaming, library DB, scan & funscript matching, sidecar metadata, thumbnails, remote relay, startup maintenance |
 | `public/player/index.html` | Desktop player |
 | `public/player/inject.js` | Tools sidebar injected into the library page |
 | `public/player/remote.html`, `remote-bridge.js`, `remote-library.js` | Phone remote and its player-side bridge |

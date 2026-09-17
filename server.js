@@ -469,6 +469,13 @@ try {
     _migDb.exec('ALTER TABLE videos ADD COLUMN axisCount INTEGER DEFAULT 0')
     console.log('> Migration: added axisCount column to videos table')
   }
+  // Forum topic URL from funlib.json (docs/library-layout.md). threadURL keeps
+  // being the row type (local://scan / scriptonly / variant), so the source
+  // link needs its own column.
+  if (!cols.includes('sourceURL')) {
+    _migDb.exec("ALTER TABLE videos ADD COLUMN sourceURL TEXT DEFAULT ''")
+    console.log('> Migration: added sourceURL column to videos table')
+  }
   _migDb.close()
 } catch (e) { /* DB may not exist yet, that's fine */ }
 
@@ -687,7 +694,7 @@ const SQL_NO_VIDEO = "(videoLinks IS NULL OR videoLinks = '' OR videoLinks = '{}
 
 // Columns the phone grid needs. `SELECT *` would also ship threadURL/OP/avatar
 // text for up to ~6k rows when the remote asks for limit=0.
-const VIDEO_SLIM_COLUMNS = 'id, threadName, thumbnailUrl, videoLinks, funscriptLinks, threadPostDate, importDate, isFavorite, axisCount, duration, threadCategory, threadTags'
+const VIDEO_SLIM_COLUMNS = 'id, threadName, thumbnailUrl, videoLinks, funscriptLinks, threadPostDate, importDate, isFavorite, axisCount, duration, threadCategory, threadTags, threadOPName, sourceURL'
 
 const VIDEO_SORT_FIELDS = ['dateAdded', 'title', 'datePosted', 'favorites', 'duration', 'random']
 
@@ -2611,6 +2618,9 @@ function serveFolderScan(req, res) {
       // Update funscript links for existing videos
       const linkResult = await updateMissingFunscriptLinks()
       if (linkResult.updated) result.linked = linkResult.updated
+      // Sidecars / derived author + tags (docs/library-layout.md)
+      const metaResult = await applyLibraryMetadata()
+      if (metaResult.updated) result.metadata = metaResult.updated
       // Trigger thumbnail generation after scan
       if (result.imported > 0) {
         setTimeout(() => {
@@ -3808,6 +3818,170 @@ async function updateMissingFunscriptLinks() {
   }
 }
 
+
+// --- Library metadata: funlib.json sidecars + derived author / tags ---
+// Contract: docs/library-layout.md. FunPairDL writes `funlib.json` into a
+// work folder; we read it on every scan and fill the forum-ish columns the
+// original UI already filters on (threadOPName, threadTags, threadCategory,
+// threadPostDate) plus sourceURL. Without a sidecar the author comes from the
+// "(Author) Title" prefix and a small fixed set of auto tags is derived.
+const AUTO_TAGS_FIXED = ['multi-axis', 'single-axis', 'script-only', 'variant']
+const AUTO_TAG_VARIANT_PREFIX = 'variant:'
+const SIDECAR_NAME = 'funlib.json'
+
+function readSidecar(dir) {
+  // The work folder's funlib.json, or the parent's when `dir` is an .alt*
+  // subfolder that has none of its own.
+  const candidates = [path.join(dir, SIDECAR_NAME)]
+  if (/\.alt\d*$/i.test(path.basename(dir))) candidates.push(path.join(path.dirname(dir), SIDECAR_NAME))
+  for (const p of candidates) {
+    try {
+      if (!fs.existsSync(p)) continue
+      const data = JSON.parse(fs.readFileSync(p, 'utf8'))
+      if (data && typeof data === 'object') {
+        if (data.version && data.version !== 1) console.log(`> Sidecar ${p}: version ${data.version} read as v1`)
+        return data
+      }
+    } catch (e) {
+      console.warn(`> Sidecar ${p}: ${e.message}`)
+    }
+  }
+  return null
+}
+
+const AUTHOR_PREFIX_STOPLIST = /^(multi-?axis|single-?axis|unknown|hmv|pmv|cock ?hero|fap ?hero|vr|sbs|[0-9]+p|[0-9]+fps|[0-9]+k|request(ed)?|hq script|soft|hard|filler|loop|remake|remastered|uncensored|censored|no ?video|script ?only)$/i
+
+// "(Author) Title" / "[Author] Title" → "Author". A leading pack code such
+// as "(CS-FREE-0118)(Crisisbeat)Title" is skipped when another group follows.
+function authorFromName(name) {
+  let rest = String(name || '')
+  for (let i = 0; i < 3; i++) {
+    const m = rest.match(/^\s*[\(\[]([^\)\]]{1,60})[\)\]]\s*(\S)/)
+    if (!m) return ''
+    const group = m[1].trim()
+    const nextIsGroup = m[2] === '(' || m[2] === '['
+    if (nextIsGroup && /^[A-Z0-9][A-Z0-9_-]*$/.test(group) && /\d/.test(group)) { rest = rest.slice(m[0].length - 1); continue }
+    // Descriptive prefixes that are not authors: "(Multi-axis) Title", "(Unknown) Title"
+    if (AUTHOR_PREFIX_STOPLIST.test(group)) { if (nextIsGroup) { rest = rest.slice(m[0].length - 1); continue } return '' }
+    return group
+  }
+  return ''
+}
+
+// "Title (Soft)" → "soft"; "Title (Handy 2 Pro)" → "handy-2-pro"
+function variantLabelFromName(name) {
+  const m = String(name || '').match(/[\(\[]([^\(\)\[\]]{1,40})[\)\]]\s*$/)
+  if (!m) return ''
+  return m[1].trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+}
+
+function normalizeTag(t) {
+  return String(t || '').trim().toLowerCase().replace(/\s+/g, '-')
+}
+
+// Folder on disk that a row's media lives in (from the first video URL, else
+// the first funscript URL). Returns { dir, folderIdx } or null.
+function rowMediaDir(row) {
+  for (const col of ['videoLinks', 'funscriptLinks']) {
+    let links = {}
+    try { links = JSON.parse(row[col] || '{}') } catch (e) {}
+    for (const url of Object.values(links)) {
+      if (typeof url !== 'string') continue
+      const m = url.match(/^\/media\/(\d+)\/(.+)$/)
+      if (!m) continue
+      const folderIdx = parseInt(m[1])
+      if (!MEDIA_DIRS[folderIdx]) continue
+      try { return { dir: path.dirname(path.join(MEDIA_DIRS[folderIdx], decodeURIComponent(m[2]))), folderIdx } } catch (e) { return null }
+    }
+  }
+  return null
+}
+
+// Compute the metadata columns for one row. Returns the new values (only the
+// columns that differ from the row) or null when nothing changes.
+function computeRowMetadata(row, sidecar) {
+  const sc = sidecar || {}
+  const hasVideo = row.videoLinks && row.videoLinks !== '{}' && row.videoLinks !== ''
+  const isVariant = row.threadURL === 'local://variant' || /\.alt\d*$/i.test(row.threadName || '')
+
+  // Author
+  // Sidecar wins; otherwise the value is always re-derived from the name so a
+  // rule fix (e.g. the stoplist) also corrects rows derived by an older rule.
+  let author = typeof sc.author === 'string' ? sc.author.trim() : ''
+  if (!author) author = authorFromName(row.threadName) || 'Local Scan'
+
+  // Tags: keep the user's own tags, refresh sidecar + auto tags
+  let existing = []
+  try { existing = JSON.parse(row.threadTags || '[]') } catch (e) {}
+  if (!Array.isArray(existing)) existing = []
+  const isAuto = t => AUTO_TAGS_FIXED.includes(t) || t.startsWith(AUTO_TAG_VARIANT_PREFIX)
+  const keep = existing.map(normalizeTag).filter(t => t && !isAuto(t))
+  const fromSidecar = Array.isArray(sc.tags) ? sc.tags.map(normalizeTag).filter(Boolean) : []
+  const auto = []
+  auto.push((row.axisCount || 0) > 1 ? 'multi-axis' : 'single-axis')
+  if (!hasVideo) auto.push('script-only')
+  let variantLabel = sc.variant && typeof sc.variant.label === 'string' ? normalizeTag(sc.variant.label).replace(/[^a-z0-9-]+/g, '-') : ''
+  if (row.threadURL === 'local://variant' && !variantLabel) variantLabel = variantLabelFromName(row.threadName)
+  if (isVariant || (sc.variant && sc.variant.kind)) auto.push('variant')
+  if (variantLabel) auto.push(AUTO_TAG_VARIANT_PREFIX + variantLabel)
+  const tags = Array.from(new Set([...keep, ...fromSidecar, ...auto]))
+
+  // Category / source / dates
+  let category = row.threadCategory || 0
+  if (sc.category && Number.isInteger(sc.category.id)) category = sc.category.id
+  else if (Number.isInteger(sc.category)) category = sc.category
+  let sourceURL = row.sourceURL || ''
+  if (sc.source && typeof sc.source.url === 'string' && sc.source.url.trim()) sourceURL = sc.source.url.trim()
+  let threadID = row.threadID
+  if (sc.source && Number.isInteger(sc.source.topic_id) && sc.source.topic_id > 0) threadID = sc.source.topic_id
+  let postDate = row.threadPostDate
+  if (typeof sc.posted_at === 'string' && !isNaN(Date.parse(sc.posted_at))) postDate = new Date(sc.posted_at).toISOString()
+
+  const next = { threadOPName: author, threadTags: JSON.stringify(tags), threadCategory: category, sourceURL, threadID, threadPostDate: postDate }
+  const changed = {}
+  for (const [k, v] of Object.entries(next)) if (row[k] !== v) changed[k] = v
+  return Object.keys(changed).length ? changed : null
+}
+
+async function applyLibraryMetadata() {
+  try {
+    const db = openDb()
+    const rows = db.prepare("SELECT id, threadURL, threadID, threadName, threadTags, threadPostDate, threadCategory, threadOPName, videoLinks, funscriptLinks, axisCount, sourceURL FROM videos WHERE threadURL LIKE 'local://%'").all()
+    const sidecarCache = new Map()
+    const stmtCache = new Map()
+    let updated = 0, withSidecar = 0, rowCount = 0
+    const tx = db.transaction(batch => {
+      for (const { id, changed } of batch) {
+        const keys = Object.keys(changed).sort()
+        const sig = keys.join(',')
+        if (!stmtCache.has(sig)) stmtCache.set(sig, db.prepare('UPDATE videos SET ' + keys.map(k => k + ' = ?').join(', ') + ', updatedAt = ? WHERE id = ?'))
+        stmtCache.get(sig).run(...keys.map(k => changed[k]), new Date().toISOString(), id)
+      }
+    })
+    let batch = []
+    for (const row of rows) {
+      if (++rowCount % 50 === 0) await yieldToEventLoop()
+      const loc = rowMediaDir(row)
+      let sidecar = null
+      if (loc) {
+        if (!sidecarCache.has(loc.dir)) sidecarCache.set(loc.dir, readSidecar(loc.dir))
+        sidecar = sidecarCache.get(loc.dir)
+      }
+      if (sidecar) withSidecar++
+      const changed = computeRowMetadata(row, sidecar)
+      if (changed) batch.push({ id: row.id, changed })
+      if (batch.length >= 200) { tx(batch); updated += batch.length; batch = [] }
+    }
+    if (batch.length) { tx(batch); updated += batch.length }
+    db.close()
+    if (updated > 0 || withSidecar > 0) console.log(`> Library metadata: ${updated} row(s) updated, ${withSidecar} with funlib.json`)
+    return { updated, withSidecar }
+  } catch (e) {
+    console.error('> Library metadata error:', e.message)
+    return { error: e.message }
+  }
+}
+
 // --- Start Next.js with original startServer ---
 require('next')
 const { startServer } = require('next/dist/server/lib/start-server')
@@ -3975,6 +4149,9 @@ function scheduleStartupMaintenance() {
 
           // 5. Backfill axisCount for existing videos missing it
           await backfillAxisCounts()
+
+          // 6. funlib.json sidecars + derived author / auto tags
+          await applyLibraryMetadata()
         } finally {
           releaseMaintenanceLock()
         }

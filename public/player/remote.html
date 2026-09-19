@@ -261,6 +261,8 @@ html.sheet-open,html.sheet-open body{overflow:hidden;}
   .queue-name{font-size:13px;}
   .status-top,.timeline-head{flex-direction:column;}
 }
+.fav-btn { background: none; border: 1px solid rgba(255,255,255,0.15); border-radius: 999px; width: 36px; height: 36px; font-size: 18px; line-height: 1; color: #a1a1aa; cursor: pointer; }
+.fav-btn.is-on { color: #f43f5e; border-color: rgba(244,63,94,0.6); }
 </style>
 </head>
 <body>
@@ -314,7 +316,10 @@ html.sheet-open,html.sheet-open body{overflow:hidden;}
           <div class="pill"><span class="pill-dot" id="playerDot"></span><span id="playerLabel">Waiting for player</span></div>
         </div>
       </div>
-      <div class="session-chip" id="sessionChip">No Session</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button id="favBtn" class="fav-btn" type="button" aria-label="Favorite" style="display:none">&#9825;</button>
+        <div class="session-chip" id="sessionChip">No Session</div>
+      </div>
     </div>
   </section>
 
@@ -652,6 +657,7 @@ const els = {
   sessionInput: document.getElementById('sessionInput'),
   joinBtn: document.getElementById('joinBtn'),
   titleText: document.getElementById('titleText'),
+  favBtn: document.getElementById('favBtn'),
   socketDot: document.getElementById('socketDot'),
   socketLabel: document.getElementById('socketLabel'),
   playerDot: document.getElementById('playerDot'),
@@ -2739,6 +2745,11 @@ function renderState() {
   synthBorrowAvailable = !!state.borrowAvailable;
   renderVariantCard(state);
   els.trashCard.style.display = state.canTrash ? '' : 'none';
+  els.favBtn.style.display = state.canFavorite ? '' : 'none';
+  if (!controlHeld('favorite', state.isFavorite ? 1 : 0)) {
+    els.favBtn.classList.toggle('is-on', !!state.isFavorite);
+    els.favBtn.innerHTML = state.isFavorite ? '&#9829;' : '&#9825;';
+  }
   updateSynthUi();
 
   drawTimeline();
@@ -2830,6 +2841,16 @@ els.clearRangeBtn.addEventListener('click', function() {
   rangeEditMode = false;
   updateLoopUi();
   drawTimeline();
+});
+
+els.favBtn.addEventListener('click', function () {
+  const next = !els.favBtn.classList.contains('is-on');
+  els.favBtn.classList.toggle('is-on', next);
+  els.favBtn.innerHTML = next ? '&#9829;' : '&#9825;';
+  holdControl('favorite', next ? 1 : 0);
+  rpc('toggle_favorite', {}, 10000).then(function (r) {
+    if (!r || !r.ok) showToast('Favorite failed: ' + ((r && r.error) || 'unknown'));
+  }).catch(function (e) { showToast('Favorite failed: ' + (e && e.message ? e.message : e)); });
 });
 
 // Trash: two taps (sheet item = confirmation), then the player does the work.

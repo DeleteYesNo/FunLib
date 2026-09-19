@@ -31,6 +31,8 @@ a { color: var(--accent2); text-decoration: none; }
 .header-left a { font-size: 14px; display: flex; align-items: center; gap: 4px; }
 .header-title { font-size: 15px; font-weight: 600; color: var(--text); }
 .trash-btn { font-size: 14px; }
+.fav-btn { font-size: 15px; color: #a1a1aa; }
+.fav-btn.is-on { color: #f43f5e; border-color: rgba(244,63,94,0.5); }
 .fl-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 100010; display: flex; align-items: center; justify-content: center; }
 .fl-dialog { background: #1a1a2e; color: var(--text); border: 1px solid #444; border-radius: 10px; padding: 18px 20px; width: min(440px, 92vw); box-shadow: 0 12px 40px rgba(0,0,0,0.6); font-size: 13px; }
 .fl-dialog h3 { margin: 0 0 10px; font-size: 15px; }
@@ -305,6 +307,7 @@ body.fullwindow.show-ui .fullwindow-exit { display: flex; opacity: 1; }
     <select id="variantSelect" class="variant-select" title="Script variant" style="display:none"></select>
   </div>
   <div class="header-right">
+    <button class="btn fav-btn" id="favBtn" title="Favorite">&#9825;</button>
     <button class="btn trash-btn" id="trashBtn" title="Move this work to trash…">&#128465;</button>
     <button class="queue-toggle" id="queueToggle" title="Toggle queue sidebar">
       &#9776; Queue
@@ -610,6 +613,7 @@ async function fetchVariants(videoId) {
 }
 
 function renderVariantSelect() {
+  if (typeof renderFavBtn === 'function') renderFavBtn();
   const sel = document.getElementById('variantSelect');
   if (!sel) return;
   const list = currentVariants && currentVariants.variants ? currentVariants.variants : [];
@@ -678,7 +682,42 @@ document.addEventListener('DOMContentLoaded', () => {
   if (sel) sel.addEventListener('change', () => { switchVariant(sel.value); });
   const tb = document.getElementById('trashBtn');
   if (tb) tb.addEventListener('click', openTrashDialog);
+  const fb = document.getElementById('favBtn');
+  if (fb) fb.addEventListener('click', () => { toggleFavorite(); });
 });
+
+// ---- Favorite of the current script set ----
+function currentFavoriteInfo() {
+  if (!currentVariants || !currentVariants.currentId) return null;
+  const v = currentVariants.variants.find(x => x.id === currentVariants.currentId);
+  return v ? { id: v.id, isFavorite: !!v.isFavorite } : null;
+}
+window.currentFavoriteInfo = currentFavoriteInfo;
+function renderFavBtn() {
+  const b = document.getElementById('favBtn');
+  if (!b) return;
+  const info = currentFavoriteInfo();
+  b.style.display = info ? '' : 'none';
+  if (!info) return;
+  b.classList.toggle('is-on', info.isFavorite);
+  b.innerHTML = info.isFavorite ? '&#9829;' : '&#9825;';
+  b.title = info.isFavorite ? 'Remove from favorites' : 'Add to favorites';
+}
+async function toggleFavorite() {
+  const info = currentFavoriteInfo();
+  if (!info) return { ok: false, error: 'Nothing is playing' };
+  try {
+    const resp = await fetch('/api/videos/' + encodeURIComponent(info.id) + '/favorite', { method: 'POST' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, error: data.error || String(resp.status) };
+    const v = currentVariants && currentVariants.variants.find(x => x.id === info.id);
+    if (v) v.isFavorite = data.isFavorite === 1 || data.isFavorite === true;
+    renderFavBtn();
+    if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+    return { ok: true, isFavorite: v ? v.isFavorite : !info.isFavorite };
+  } catch (e) { return { ok: false, error: String(e) }; }
+}
+window.toggleFavorite = toggleFavorite;
 
 // ---- Trash (soft delete; docs/library-layout.md) ----
 // What "delete" would act on right now: the current script set and its work.

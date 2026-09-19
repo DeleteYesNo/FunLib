@@ -3521,7 +3521,7 @@ function serveVideoVariants(req, res, videoId) {
       const eff = effectiveLinks(r, primary)
       return {
         id: r.id, threadName: r.threadName, label: r.isPrimary === 1 ? (r.variantLabel || 'Main') : (r.variantLabel || 'Variant'),
-        isPrimary: r.isPrimary === 1, inheritAxes: r.inheritAxes !== 0, thumbnailUrl: r.thumbnailUrl,
+        isPrimary: r.isPrimary === 1, inheritAxes: r.inheritAxes !== 0, thumbnailUrl: r.thumbnailUrl, isFavorite: r.isFavorite === 1,
         videoLinks: vl, funscriptLinks: eff, ownFunscriptLinks: own, axisCount: Object.keys(eff).length, duration: r.duration || 0,
       }
     }).sort((a, b) => (b.isPrimary - a.isPrimary) || a.label.localeCompare(b.label))

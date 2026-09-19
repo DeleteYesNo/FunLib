@@ -1012,6 +1012,18 @@
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
   }
   function clearPlayHistory() { localStorage.setItem(HISTORY_KEY, '[]'); }
+  function removeFromPlayHistory(id) {
+    var history = getPlayHistory().filter(function(h) { return h.id !== id; });
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  }
+  // Favorite state for history rows: the library list first (primary rows),
+  // else a one-off detail fetch (variants are hidden from the list).
+  var favStateById = {};
+  function favStateFor(id) {
+    if (favStateById.hasOwnProperty(id)) return favStateById[id];
+    for (var i = 0; i < allVideosList.length; i++) if (allVideosList[i].id === id) { favStateById[id] = !!allVideosList[i].isFavorite; return favStateById[id]; }
+    return null;
+  }
   function formatTimeAgo(ts) {
     var diff = Date.now() - ts;
     if (diff < 60000) return Math.floor(diff / 1000) + 's ago';
@@ -1218,6 +1230,7 @@
     var panel = document.getElementById('erodeck-history-panel');
     if (!panel) return;
     var history = getPlayHistory();
+    var histBtnStyle = 'flex-shrink:0;width:26px;height:24px;border-radius:5px;border:1px solid #2a2a2a;background:#1e1e1e;cursor:pointer;font-size:12px;padding:0;';
     var html = '<div style="padding:14px 16px;border-bottom:1px solid #2a2a2a;display:flex;align-items:center;justify-content:space-between;flex-shrink:0">';
     html += '<span style="font-size:15px;font-weight:600">Play History</span>';
     html += '<div style="display:flex;gap:6px">';
@@ -1235,8 +1248,12 @@
         if (h.thumbnailUrl) {
           html += '<img src="' + escapeHtml(h.thumbnailUrl) + '" style="width:40px;height:28px;object-fit:cover;border-radius:3px;flex-shrink:0" onerror="this.style.display=\'none\'">';
         }
-        html += '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(h.title) + '</span>';
+        html += '<span class="erodeck-hist-title" data-id="' + escapeHtml(h.id) + '" title="Open in player" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer">' + escapeHtml(h.title) + '</span>';
         html += '<span style="color:#888;font-size:11px;flex-shrink:0">' + formatTimeAgo(h.timestamp) + '</span>';
+        var fav = favStateFor(h.id);
+        html += '<button class="erodeck-hist-play" data-id="' + escapeHtml(h.id) + '" title="Open in player" style="' + histBtnStyle + 'color:#a5b4fc">&#9654;</button>';
+        html += '<button class="erodeck-hist-fav" data-id="' + escapeHtml(h.id) + '" title="Favorite" style="' + histBtnStyle + (fav ? 'color:#f43f5e' : 'color:#71717a') + '">' + (fav ? '&#9829;' : '&#9825;') + '</button>';
+        html += '<button class="erodeck-hist-del" data-id="' + escapeHtml(h.id) + '" title="Remove from history" style="' + histBtnStyle + 'color:#71717a">&#10005;</button>';
         html += '</div>';
       }
       html += '</div>';
@@ -1247,6 +1264,40 @@
       if (!confirm('Clear all play history?')) return;
       clearPlayHistory();
       renderHistoryPanel();
+    });
+    function openInPlayer(id) { _origOpen.call(window, '/player/?id=' + encodeURIComponent(id), '_blank'); }
+    Array.prototype.forEach.call(panel.querySelectorAll('.erodeck-hist-title, .erodeck-hist-play'), function(el) {
+      el.addEventListener('click', function() { openInPlayer(el.getAttribute('data-id')); });
+    });
+    Array.prototype.forEach.call(panel.querySelectorAll('.erodeck-hist-del'), function(el) {
+      el.addEventListener('click', function() { removeFromPlayHistory(el.getAttribute('data-id')); renderHistoryPanel(); });
+    });
+    Array.prototype.forEach.call(panel.querySelectorAll('.erodeck-hist-fav'), function(el) {
+      var id = el.getAttribute('data-id');
+      // unknown state (a hidden variant row): look it up once so the heart is right
+      if (favStateFor(id) === null) {
+        fetch('/api/videos/' + encodeURIComponent(id) + '/detail').then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
+          if (!d) return;
+          favStateById[id] = !!d.isFavorite;
+          el.innerHTML = d.isFavorite ? '&#9829;' : '&#9825;';
+          el.style.color = d.isFavorite ? '#f43f5e' : '#71717a';
+        }).catch(function() {});
+      }
+      el.addEventListener('click', function() {
+        el.disabled = true;
+        fetch('/api/videos/' + encodeURIComponent(id) + '/favorite', { method: 'POST' })
+          .then(function(r) { return r.json(); })
+          .then(function(d) {
+            var on = d.isFavorite === 1 || d.isFavorite === true;
+            favStateById[id] = on;
+            for (var i = 0; i < allVideosList.length; i++) if (allVideosList[i].id === id) allVideosList[i].isFavorite = on;
+            el.innerHTML = on ? '&#9829;' : '&#9825;';
+            el.style.color = on ? '#f43f5e' : '#71717a';
+            showToast(on ? 'Added to favorites' : 'Removed from favorites');
+          })
+          .catch(function() { showToast('Favorite failed'); })
+          .then(function() { el.disabled = false; });
+      });
     });
   }
 

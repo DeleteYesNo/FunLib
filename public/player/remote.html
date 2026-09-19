@@ -334,10 +334,15 @@ html.sheet-open,html.sheet-open body{overflow:hidden;}
 
   <section class="card slider-card">
     <div class="slider-head">
-      <div class="slider-label">Main Speed</div>
+      <div class="slider-label">Main Intensity</div>
       <div class="slider-value" id="speedValue">1.0x</div>
     </div>
     <input id="speedInput" class="slider" type="range" min="0.1" max="3" step="0.1" value="1">
+    <div class="slider-head" style="margin-top:16px;">
+      <div class="slider-label">Playback Speed</div>
+      <div class="slider-value" id="rateValue">1.00x</div>
+    </div>
+    <input id="rateInput" class="slider" type="range" min="0.25" max="2" step="0.05" value="1">
     <div class="slider-head" style="margin-top:16px;">
       <div class="slider-label">Global Offset</div>
       <div class="slider-value" id="offsetValue">0 ms</div>
@@ -665,6 +670,8 @@ const els = {
   deviceBtn: document.getElementById('deviceBtn'),
   resetBtn: document.getElementById('resetBtn'),
   speedInput: document.getElementById('speedInput'),
+  rateInput: document.getElementById('rateInput'),
+  rateValue: document.getElementById('rateValue'),
   speedValue: document.getElementById('speedValue'),
   offsetInput: document.getElementById('offsetInput'),
   offsetValue: document.getElementById('offsetValue'),
@@ -1996,7 +2003,7 @@ function ensureAxisCards() {
       '    <input data-role="maxInput" class="axis-range" type="range" min="0" max="100" step="1" value="100">',
       '  </label>',
       '  <label class="axis-row">',
-      '    <div class="axis-row-head"><span>Speed</span><strong data-role="speedValue">1.0x</strong></div>',
+      '    <div class="axis-row-head"><span>Intensity</span><strong data-role="speedValue">1.0x</strong></div>',
       '    <input data-role="speedInput" class="axis-range" type="range" min="0.1" max="3" step="0.1" value="1">',
       '  </label>',
       '  <label class="axis-row">',
@@ -2647,6 +2654,11 @@ function renderState() {
     setInputIfIdle(els.speedInput, speed);
     els.speedValue.textContent = Number(speed).toFixed(1) + 'x';
   }
+  const rate = typeof state.playbackRate === 'number' ? state.playbackRate : 1;
+  if (els.rateInput && !controlHeld('playback_rate', rate)) {
+    setInputIfIdle(els.rateInput, rate);
+    els.rateValue.textContent = Number(rate).toFixed(2) + 'x';
+  }
   if (!controlHeld('global_offset', offset)) {
     setInputIfIdle(els.offsetInput, offset);
     els.offsetValue.textContent = Math.round(offset) + ' ms';
@@ -2889,6 +2901,13 @@ els.speedInput.addEventListener('input', function() {
   els.speedValue.textContent = v.toFixed(1) + 'x';
   holdControl('global_speed', v);
   debounceCommand('global_speed', 'set_global_speed', { value: v }, 70);
+});
+
+if (els.rateInput) els.rateInput.addEventListener('input', function() {
+  const v = Number(els.rateInput.value);
+  els.rateValue.textContent = v.toFixed(2) + 'x';
+  holdControl('playback_rate', v);
+  debounceCommand('playback_rate', 'set_playback_rate', { value: v }, 70);
 });
 
 els.offsetInput.addEventListener('input', function() {

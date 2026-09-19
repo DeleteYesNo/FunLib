@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FunLib</title>
+<link rel="icon" href="/favicon/dark.png">
+<link rel="stylesheet" href="/library/library.css">
+<!-- Tools sidebar + queue builder (the same scripts the old page had injected) -->
+<script src="/player/queue-builder.js" defer></script>
+<script src="/player/inject.js" defer></script>
+<script src="/library/library.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar sidebar-scrollbar w-64" id="sidebar">
+    <div class="p-4">
+      <div class="sb-head"><h2>Tools</h2></div>
+      <div id="filters">
+        <div class="f-head">
+          <span>篩選</span>
+          <button class="link" id="btn-clear" hidden>清除</button>
+        </div>
+        <div id="tag-groups"></div>
+      </div>
+      <div class="sb-foot"><a href="/legacy">舊版介面</a></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="toolbar">
+      <div class="search-wrap">
+        <input type="search" id="q" placeholder="搜尋標題…" autocomplete="off">
+      </div>
+      <div class="sort-wrap" id="sort-wrap">
+        <span>Sort by:</span>
+        <button aria-haspopup="menu" class="hidden-anchor" tabindex="-1">Sort</button>
+        <select id="sort-fallback" class="sel" title="排序">
+          <option value="dateAdded">加入日期</option>
+          <option value="datePosted">發文日期</option>
+          <option value="title">標題</option>
+          <option value="duration">長度</option>
+          <option value="favorites">收藏</option>
+          <option value="random">隨機</option>
+        </select>
+        <button id="order-fallback" class="btn" title="切換升／降冪">↓</button>
+      </div>
+      <div class="toolbar-right">
+        <button id="btn-fav" class="btn icon" title="只看收藏">♥</button>
+        <button id="btn-blur" class="btn icon" title="縮圖模糊">🙈</button>
+        <button id="btn-settings" class="btn icon" title="設定">⚙</button>
+        <span id="stats" class="stats"></span>
+      </div>
+    </header>
+
+    <div class="active-filters" id="active-filters"></div>
+    <nav class="pager" id="pager-top"></nav>
+    <div id="grid" class="grid grid-cols-auto gap-6"></div>
+    <div id="empty" class="empty" hidden>沒有符合條件的作品</div>
+    <nav class="pager" id="pager-bottom"></nav>
+  </main>
+</div>
+
+<div class="modal" id="edit-modal" hidden>
+  <div class="modal-box">
+    <h3>編輯作品</h3>
+    <label>標題<input type="text" id="e-title"></label>
+    <label>作者<input type="text" id="e-author"></label>
+    <label>分類<select id="e-cat" class="sel"></select></label>
+    <label>標籤（逗號或換行分隔）<textarea id="e-tags" rows="4"></textarea></label>
+    <div class="modal-actions">
+      <button class="btn" id="e-cancel">取消</button>
+      <button class="btn btn-primary" id="e-save">儲存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="settings-modal" hidden>
+  <div class="modal-box">
+    <h3>設定</h3>
+    <div class="set-grid">
+      <label>每列卡片數
+        <select id="s-cols" class="sel"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+      </label>
+      <label>每頁列數
+        <select id="s-rows" class="sel"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+      </label>
+    </div>
+    <div class="set-note" id="s-limit-note"></div>
+    <label class="row-check"><input type="checkbox" id="s-blur"> 縮圖模糊</label>
+    <label class="row-check indent"><input type="checkbox" id="s-blur-hover"> 滑鼠移到卡片上時顯示</label>
+    <label class="row-check"><input type="checkbox" id="s-card-tags"> 卡片顯示標籤</label>
+    <label class="row-check"><input type="checkbox" id="s-card-meta"> 卡片顯示作者與日期</label>
+    <label class="row-check"><input type="checkbox" id="s-card-actions"> 卡片顯示動作列（播放／編輯／資料夾）</label>
+    <label class="row-check"><input type="checkbox" id="s-new-tab"> 播放在新分頁開啟</label>
+    <label class="row-check"><input type="checkbox" id="s-group-variants"> 同一作品的變體合併成一張卡片</label>
+    <label class="row-check"><input type="checkbox" id="s-any-mode"> 內容標籤：符合其中一個即可（關閉＝全部符合）</label>
+    <div class="set-sub">🎲 隨機多軸（單軸作品播放時自動生成其他軸，任何播放方式都適用）</div>
+    <label class="row-check"><input type="checkbox" id="s-borrow"> 開啟</label>
+    <label class="row-range indent">強度 <input type="range" id="s-borrow-int" min="0.2" max="1" step="0.1"> <span id="s-borrow-int-v"></span></label>
+    <label class="row-range indent">同時最多幾個軸 <select id="s-borrow-axes" class="sel"><option>1</option><option>2</option><option>3</option></select></label>
+    <label class="row-check indent"><input type="checkbox" id="s-borrow-seeded"> 同一部作品每次播放結果相同</label>
+    <div class="modal-actions">
+      <button class="btn" id="s-cancel">取消</button>
+      <button class="btn btn-primary" id="s-save">儲存</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+</body>
+</html>

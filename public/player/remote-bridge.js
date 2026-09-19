@@ -1474,6 +1474,9 @@
         case 'set_global_speed':
           applyRemoteGlobalSpeed(payload.value);
           break;
+        case 'set_playback_rate':
+          if (typeof setPlaybackRate === 'function') setPlaybackRate(payload.value);
+          break;
         case 'set_global_offset':
           applyRemoteGlobalOffset(payload.value);
           break;
@@ -1650,13 +1653,14 @@
       viewMode: (typeof viewMode === 'string') ? viewMode : 'normal',
       timelineKey: timelineSnapshot.key,
       loopMode: loopMode,
+      playbackRate: (typeof playbackRate === 'number') ? playbackRate : 1,
       loopRangeStart: loopRangeStart,
       loopRangeEnd: loopRangeEnd,
       // Same rule as prefs.borrow / inject.js / queue-builder: on only when
       // the key is '1' (an unset key builds queues without borrowRefs).
       borrow: (typeof localStorage !== 'undefined' && localStorage.getItem('erodeck_borrow_multiaxis') === '1'),
       blankFill: (typeof localStorage !== 'undefined' && localStorage.getItem('erodeck_blank_fill') === '1'),
-      borrowAvailable: !!(typeof _synthPool !== 'undefined' && _synthPool),
+      borrowAvailable: !!((typeof _synthPool !== 'undefined' && _synthPool) || (typeof synthCanBorrow === 'function' && synthCanBorrow())),
       // Script variants of the current work (player selector mirrored on the phone)
       canTrash: !!(typeof currentTrashTarget === 'function' && currentTrashTarget()),
       variantId: (typeof currentVariants !== 'undefined' && currentVariants) ? currentVariants.currentId : '',

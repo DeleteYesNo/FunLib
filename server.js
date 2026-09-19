@@ -416,6 +416,38 @@ const MIME_TYPES = {
 
 // --- Player static file serving ---
 const PLAYER_DIR = path.join(__dirname, 'public', 'player')
+// The library page (public/library/): a plain HTML/JS page that replaced the
+// original Next.js UI. It loads queue-builder.js + inject.js itself, so it is
+// served directly (no HTML injection). The original UI stays at /legacy.
+const LIBRARY_DIR = path.join(__dirname, 'public', 'library')
+
+function serveLibraryFile(req, res) {
+  const pathname = getPathname(req.url)
+  let relativePath = pathname === '/' ? '/index.html' : safeDecode(pathname.slice('/library'.length))
+  if (relativePath === null) {
+    res.writeHead(400, { 'Content-Type': 'text/plain' })
+    res.end('Bad Request')
+    return
+  }
+  if (relativePath === '/' || relativePath === '') relativePath = '/index.html'
+  const filePath = path.join(LIBRARY_DIR, relativePath)
+  if (!filePath.startsWith(LIBRARY_DIR)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain' })
+    res.end('Forbidden')
+    return
+  }
+  const ext = path.extname(filePath).toLowerCase()
+  const mimeType = MIME_TYPES[ext] || 'application/octet-stream'
+  fs.readFile(filePath, (err, data) => {
+    if (err) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' })
+      res.end('Not Found')
+      return
+    }
+    res.writeHead(200, { 'Content-Type': mimeType, 'Cache-Control': 'no-cache' })
+    res.end(data)
+  })
+}
 
 function servePlayerFile(req, res) {
   const pathname = getPathname(req.url)
@@ -456,6 +488,115 @@ function servePlayerFile(req, res) {
 
 // --- Video detail API ---
 const DB_PATH = path.join(__dirname, 'data', 'erodeck.db')
+
+// --- Library-wide axis style table (Random multi-axis) ---
+// One entry per multi-axis script set: the four numbers per secondary axis
+// that describe what the author did relative to their stroke. The player
+// synthesises axes for single-axis works from these (public/player/axis-style.js),
+// so it no longer needs "donor" scripts attached at queue-build time.
+const AxisStyle = require('./public/player/axis-style.js')
+const AXIS_STYLES_PATH = path.join(__dirname, 'data', 'axis-styles.json')
+let _axisStyles = null            // { version, entries: { id: { sig, name, author, axes|null } } }
+let _axisStylesBuilding = false
+
+function loadAxisStyles() {
+  if (_axisStyles) return _axisStyles
+  try {
+    const d = JSON.parse(fs.readFileSync(AXIS_STYLES_PATH, 'utf8'))
+    if (d && d.entries && typeof d.entries === 'object') _axisStyles = d
+  } catch (e) {}
+  if (!_axisStyles) _axisStyles = { version: 1, entries: {} }
+  return _axisStyles
+}
+function saveAxisStyles() {
+  try {
+    fs.mkdirSync(path.dirname(AXIS_STYLES_PATH), { recursive: true })
+    fs.writeFileSync(AXIS_STYLES_PATH, JSON.stringify(_axisStyles))
+  } catch (e) { console.warn('> axis-styles: save failed:', e.message) }
+}
+function mediaUrlToPath(url) {
+  if (typeof url !== 'string' || !url.startsWith('/media/')) return null
+  const rel = safeDecode(url.slice('/media/'.length).split('?')[0])
+  return rel ? resolveMediaPath(rel) : null
+}
+function axisStyleRows(db) {
+  return db.prepare("SELECT id, threadName, threadOPName, funscriptLinks FROM videos WHERE axisCount > 1 AND funscriptLinks IS NOT NULL AND funscriptLinks != '' AND funscriptLinks != '{}'").all()
+}
+// Analyse every multi-axis row not yet in the table (or whose files changed).
+async function buildAxisStyles(opts) {
+  const max = opts && opts.max ? opts.max : Infinity
+  if (_axisStylesBuilding) return { building: true }
+  _axisStylesBuilding = true
+  const t0 = Date.now()
+  let done = 0, analysed = 0, skipped = 0
+  try {
+    const table = loadAxisStyles()
+    const db = openDb(true)
+    let rows
+    try { rows = axisStyleRows(db) } finally { db.close() }
+    const live = new Set()
+    for (const row of rows) {
+      live.add(row.id)
+      const sig = row.funscriptLinks
+      const cur = table.entries[row.id]
+      if (cur && cur.sig === sig) continue
+      if (done >= max) break
+      done++
+      let links = {}
+      try { links = JSON.parse(row.funscriptLinks || '{}') } catch (e) {}
+      const axes = {}
+      for (const [label, url] of Object.entries(links)) {
+        const fp = mediaUrlToPath(url)
+        if (!fp) continue
+        let doc = null
+        try { doc = JSON.parse(fs.readFileSync(fp, 'utf8')) } catch (e) { doc = null }
+        if (!doc) continue
+        const part = AxisStyle.axesFromFunscriptJson(doc, label, path.basename(fp))
+        for (const aid of Object.keys(part)) if (!axes[aid]) axes[aid] = part[aid]
+      }
+      let style = null
+      try { style = AxisStyle.analyzeAxes(axes) } catch (e) { style = null }
+      table.entries[row.id] = { sig, name: row.threadName || '', author: row.threadOPName || '', axes: style }
+      if (style) analysed++; else skipped++
+      if (done % 20 === 0) { saveAxisStyles(); await yieldToEventLoop() }
+    }
+    for (const id of Object.keys(table.entries)) if (!live.has(id)) delete table.entries[id]
+    saveAxisStyles()
+  } finally {
+    _axisStylesBuilding = false
+  }
+  if (done) console.log('> axis-styles: analysed ' + done + ' set(s) (' + analysed + ' with styles, ' + skipped + ' without) in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's')
+  return { done, analysed, skipped }
+}
+function axisStylesPending() {
+  const table = loadAxisStyles()
+  const db = openDb(true)
+  let rows
+  try { rows = axisStyleRows(db) } finally { db.close() }
+  let pending = 0
+  for (const row of rows) {
+    const cur = table.entries[row.id]
+    if (!cur || cur.sig !== row.funscriptLinks) pending++
+  }
+  return { pending, total: rows.length }
+}
+function serveAxisStyles(req, res) {
+  try {
+    const table = loadAxisStyles()
+    const styles = []
+    for (const [id, e] of Object.entries(table.entries)) {
+      if (e && e.axes) styles.push({ id, name: e.name, author: e.author, axes: e.axes })
+    }
+    const p = axisStylesPending()
+    if (p.pending > 0 && !_axisStylesBuilding) setImmediate(() => { buildAxisStyles().catch(e => console.warn('> axis-styles:', e.message)) })
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' })
+    res.end(JSON.stringify({ styles, total: p.total, pending: p.pending, building: _axisStylesBuilding }))
+  } catch (e) {
+    console.error('> Error in serveAxisStyles:', e)
+    res.writeHead(500, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: e.message }))
+  }
+}
 
 // Ensure 'duration' column exists (migration for existing DBs)
 try {
@@ -867,7 +1008,12 @@ function serveVideosPage(req, res) {
     const limit = parseInt(url.searchParams.get('limit') || '12')
     const search = url.searchParams.get('search') || ''
     const categories = url.searchParams.getAll('categories[]').map(Number).filter(n => !isNaN(n))
-    const tags = url.searchParams.getAll('tags[]')
+    const tags = url.searchParams.getAll('tags[]').map(t => String(t).replace(/"/g, '').trim()).filter(Boolean)
+    // tagsAny[]: at least one of these (the library page's "any of" tag group)
+    const tagsAny = url.searchParams.getAll('tagsAny[]').map(t => String(t).replace(/"/g, '').trim()).filter(Boolean)
+    const media = url.searchParams.get('media') || ''
+    const favorite = url.searchParams.get('favorite') === '1'
+    const hasScript = url.searchParams.get('hasScript') === '1'
 
     // Read custom sort from cookies (fallback to query param)
     const cookies = parseCookies(req.headers.cookie)
@@ -899,10 +1045,23 @@ function serveVideosPage(req, res) {
       whereParts.push('threadCategory IN (' + categories.map(() => '?').join(',') + ')')
       params.push(...categories)
     }
-    if (tags.length > 0) {
+    // threadTags is a JSON array string, so a tag appears quoted; require ALL
+    // of tags[] and at least one of tagsAny[]
+    for (const tag of tags) {
       whereParts.push('threadTags LIKE ?')
-      params.push('%' + tags[0] + '%')
+      params.push('%"' + tag + '"%')
     }
+    if (tagsAny.length > 0) {
+      whereParts.push('(' + tagsAny.map(() => 'threadTags LIKE ?').join(' OR ') + ')')
+      for (const tag of tagsAny) params.push('%"' + tag + '"%')
+    }
+    if (media === 'video') {
+      whereParts.push(SQL_HAS_VIDEO)
+    } else if (media === 'script') {
+      whereParts.push(SQL_NO_VIDEO)
+    }
+    if (favorite) whereParts.push('isFavorite = 1')
+    if (hasScript) whereParts.push(SQL_HAS_SCRIPT)
     if (noScriptFilter) {
       whereParts.push("(funscriptLinks = '{}' OR funscriptLinks = '' OR funscriptLinks IS NULL)")
     }
@@ -1671,6 +1830,67 @@ function serveRevealVideo(req, res, videoId) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
     res.end(JSON.stringify({ status: 'ok', path: absPath }))
   } catch (e) {
+    res.writeHead(500, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: e.message }))
+  }
+}
+
+// PATCH /api/videos/:id — the library page's edit dialog. Only these
+// columns; tags are stored as the JSON array string the rest of the code reads.
+const VIDEO_PATCH_FIELDS = ['threadName', 'threadOPName', 'threadCategory', 'threadTags']
+
+async function serveVideoPatch(req, res, videoId) {
+  try {
+    const body = await readJsonBody(req)
+    const sets = []
+    const params = []
+    for (const key of VIDEO_PATCH_FIELDS) {
+      if (!body || !Object.prototype.hasOwnProperty.call(body, key)) continue
+      let val = body[key]
+      if (key === 'threadTags') {
+        const list = Array.isArray(val) ? val : String(val || '').split(/[,\n]/)
+        const seen = new Set()
+        const tagsOut = []
+        for (const t of list) {
+          const n = normalizeTag(t)
+          if (n && !seen.has(n)) { seen.add(n); tagsOut.push(n) }
+        }
+        val = JSON.stringify(tagsOut)
+      } else if (key === 'threadCategory') {
+        val = parseInt(val, 10)
+        if (!Number.isFinite(val)) val = 0
+      } else {
+        val = String(val == null ? '' : val).trim()
+        if (key === 'threadName' && !val) continue
+      }
+      sets.push(key + ' = ?')
+      params.push(val)
+    }
+    if (sets.length === 0) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'nothing to update' }))
+      return
+    }
+    sets.push('updatedAt = ?')
+    params.push(new Date().toISOString())
+    params.push(videoId)
+    const db = openDb()
+    let info
+    try {
+      info = db.prepare('UPDATE videos SET ' + sets.join(', ') + ' WHERE id = ?').run(...params)
+    } finally {
+      db.close()
+    }
+    if (!info.changes) {
+      res.writeHead(404, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Video not found' }))
+      return
+    }
+    facetsCache = { ts: 0, body: null }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+    res.end(JSON.stringify({ ok: true }))
+  } catch (e) {
+    console.error('> Error in serveVideoPatch:', e)
     res.writeHead(500, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: e.message }))
   }
@@ -2650,14 +2870,20 @@ http.createServer = function(listener) {
     if (req.method === 'OPTIONS' && pathname.startsWith('/api/')) {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
         'Access-Control-Max-Age': '86400',
       })
       res.end()
       return
     }
-    if (pathname.startsWith('/media/')) {
+    if (pathname === '/' || pathname === '/library' || pathname.startsWith('/library/')) {
+      serveLibraryFile(req, res)
+    } else if (pathname === '/legacy' && listener) {
+      // the original Next.js library page, with the Tools sidebar injected
+      req.url = '/' + (req.url.indexOf('?') !== -1 ? req.url.slice(req.url.indexOf('?')) : '')
+      forwardWithInjection(req, res, listener)
+    } else if (pathname.startsWith('/media/')) {
       serveMediaFile(req, res)
     } else if (pathname === '/player' || pathname.startsWith('/player/')) {
       servePlayerFile(req, res)
@@ -2667,6 +2893,8 @@ http.createServer = function(listener) {
       serveThumbnailGenerate(req, res)
     } else if (pathname === '/api/videos/list') {
       serveVideoList(req, res)
+    } else if (pathname === '/api/library/axis-styles' && req.method === 'GET') {
+      serveAxisStyles(req, res)
     } else if (pathname === '/api/library/facets' && req.method === 'GET') {
       serveLibraryFacets(req, res)
     } else if (pathname === '/api/videos/unmatched') {
@@ -2715,6 +2943,8 @@ http.createServer = function(listener) {
       serveFolderScan(req, res)
     } else if (pathname === '/api/videos' && req.method === 'GET') {
       serveVideosPage(req, res)
+    } else if (pathname.match(/^\/api\/videos\/([^/]+)$/) && req.method === 'PATCH') {
+      serveVideoPatch(req, res, decodeURIComponent(pathname.match(/^\/api\/videos\/([^/]+)$/)[1]))
     } else if (pathname.match(/^\/api\/videos\/([^/]+)\/favorite$/) && req.method === 'POST') {
       const videoId = decodeURIComponent(pathname.match(/^\/api\/videos\/([^/]+)\/favorite$/)[1])
       serveToggleFavorite(req, res, videoId)
@@ -3139,9 +3369,12 @@ function computeRowMetadata(row, sidecar, group) {
   let existing = []
   try { existing = JSON.parse(row.threadTags || '[]') } catch (e) {}
   if (!Array.isArray(existing)) existing = []
+  // The axis-count tags are decided here from the files on disk; a forum tag
+  // saying otherwise (a "multi-axis" topic whose variant only has an L0)
+  // would leave a row carrying both, so those never come from elsewhere.
   const isAuto = t => AUTO_TAGS_FIXED.includes(t) || t.startsWith(AUTO_TAG_VARIANT_PREFIX)
   const keep = existing.map(normalizeTag).filter(t => t && !isAuto(t))
-  const fromSidecar = Array.isArray(sc.tags) ? sc.tags.map(normalizeTag).filter(Boolean) : []
+  const fromSidecar = Array.isArray(sc.tags) ? sc.tags.map(normalizeTag).filter(t => t && !isAuto(t)) : []
   const auto = []
   auto.push((row.axisCount || 0) > 1 ? 'multi-axis' : 'single-axis')
   if (!hasVideo) auto.push('script-only')
@@ -3754,6 +3987,9 @@ function scheduleStartupMaintenance() {
           releaseMaintenanceLock()
         }
       }
+
+      // 6.5. Axis style table for Random multi-axis (background, incremental)
+      buildAxisStyles().catch(e => console.warn('> axis-styles:', e.message))
 
       // 6. Generate thumbnails for new imports (own guard, doesn't reshape the tree)
       console.log('> Starting automatic thumbnail generation...')

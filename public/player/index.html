@@ -87,6 +87,10 @@ a { color: var(--accent2); text-decoration: none; }
 
 /* Volume */
 .volume-wrap { display: flex; align-items: center; gap: 6px; }
+.rate-wrap { display: flex; align-items: center; gap: 6px; }
+.rate-label { font-size: 12px; color: var(--text2); }
+.rate-slider { width: 80px; }
+.rate-val { min-width: 52px; padding: 2px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .volume-slider { width: 70px; height: 4px; -webkit-appearance: none; appearance: none; background: var(--bg3); border-radius: 2px; outline: none; cursor: pointer; }
 .volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--text); cursor: pointer; }
 
@@ -326,6 +330,11 @@ body.fullwindow.show-ui .fullwindow-exit { display: flex; opacity: 1; }
   <button class="btn" id="skipFwdBtn" title="Forward 5s (L)">&#9193;</button>
   <button class="btn" id="nextBtn" title="Next (N)" style="display:none;">&#9197;</button>
   <span class="time-display"><span id="currentTime">0:00</span> / <span id="duration">0:00</span></span>
+  <div class="rate-wrap" title="Playback speed: video and script together ([ / ] to step, \\ to reset)">
+    <span class="rate-label">Speed</span>
+    <input type="range" class="volume-slider rate-slider" id="rateSlider" min="0.25" max="2" step="0.05" value="1">
+    <button class="btn rate-val" id="rateResetBtn" title="Reset to 1x"><span id="rateVal">1.00x</span></button>
+  </div>
   <div class="seek-wrap" id="seekWrap">
     <div class="seek-track">
       <div class="seek-fill" id="seekFill"></div>
@@ -375,7 +384,7 @@ body.fullwindow.show-ui .fullwindow-exit { display: flex; opacity: 1; }
     <div class="panel-title">Range Controller</div>
     <div class="global-controls">
       <div class="small-slider-wrap">
-        <span>Speed:</span>
+        <span>Intensity:</span>
         <input type="range" id="globalSpeed" min="0.1" max="3.0" step="0.1" value="1.0">
         <span class="small-val" id="globalSpeedVal">1.0x</span>
       </div>
@@ -439,6 +448,31 @@ const cachedBarEls = {}; // Cached DOM references for axis bars
 const cachedValEls = {}; // Cached DOM references for axis values
 let axisSettings = {}; // Per-axis range settings
 let globalSpeed = 1.0;
+// Playback speed: the timing source's rate (video.playbackRate / VirtualTimer),
+// so the script follows the video exactly. Not persisted — every load is 1x.
+let playbackRate = 1.0;
+function setPlaybackRate(r) {
+  r = Math.round(Math.max(0.25, Math.min(2, Number(r) || 1)) * 100) / 100;
+  playbackRate = r;
+  try { if (videoEl) videoEl.playbackRate = r; } catch (e) {}
+  if (timingSource && timingSource !== videoEl) timingSource.playbackRate = r;
+  const sl = document.getElementById('rateSlider'), val = document.getElementById('rateVal');
+  if (sl && Math.abs(Number(sl.value) - r) > 0.001) sl.value = String(r);
+  if (val) val.textContent = r.toFixed(2) + 'x';
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(false);
+}
+function initPlaybackRateControls() {
+  const sl = document.getElementById('rateSlider'), reset = document.getElementById('rateResetBtn');
+  if (sl) sl.addEventListener('input', () => setPlaybackRate(sl.value));
+  if (reset) reset.addEventListener('click', () => setPlaybackRate(1));
+  if (videoEl) {
+    videoEl.addEventListener('ratechange', () => {
+      // the element's rate is the truth (a re-set src resets it to 1)
+      if (Math.abs(videoEl.playbackRate - playbackRate) > 0.001) setPlaybackRate(videoEl.playbackRate);
+    });
+    videoEl.addEventListener('loadedmetadata', () => { if (Math.abs(videoEl.playbackRate - playbackRate) > 0.001) videoEl.playbackRate = playbackRate; });
+  }
+}
 let globalOffset = 0;
 let isConnected = false;
 let updateTimer = null;
@@ -494,6 +528,7 @@ class VirtualTimer {
     this._paused = true;
     this._lastTick = 0;
     this._listeners = {};
+    this.playbackRate = 1;   // same contract as a <video>
   }
   get currentTime() { return this._currentTime; }
   set currentTime(v) { this._currentTime = Math.max(0, Math.min(this._duration, v)); }
@@ -517,7 +552,7 @@ class VirtualTimer {
     const now = performance.now();
     const dt = (now - this._lastTick) / 1000;
     this._lastTick = now;
-    this._currentTime += dt;
+    this._currentTime += dt * (this.playbackRate || 1);
     if (this._currentTime >= this._duration) {
       this._currentTime = this._duration;
       this._paused = true;
@@ -545,6 +580,7 @@ document.addEventListener('DOMContentLoaded', init);
 function init() {
   videoEl = document.getElementById('video');
   timingSource = videoEl; // default; may be replaced by VirtualTimer for script-only
+  initPlaybackRateControls();
   loadSettings();
   applyInitialViewMode();
   setupVideoPlayer();
@@ -739,6 +775,8 @@ async function loadFromParams() {
   // Skip if queue mode (queue handles loading)
   if (params.get('queue') === '1') return;
   const videoId = params.get('id');
+  // ?borrow=1|0 presets the Random multi-axis switch (deep links, tests)
+  if (params.get('borrow') === '1' || params.get('borrow') === '0') localStorage.setItem('erodeck_borrow_multiaxis', params.get('borrow'));
   const videoUrl = params.get('video');
 
   if (videoId) {
@@ -773,6 +811,7 @@ async function loadFromParams() {
 
         // Create VirtualTimer
         const vt = new VirtualTimer(maxDur);
+        vt.playbackRate = playbackRate;
         timingSource = vt;
 
         // Wire events same as video
@@ -843,6 +882,9 @@ async function loadFromParams() {
       } else {
         await loadFunscriptsFromLinks(fLinks, vUrl);
       }
+      // Synthesis (Random multi-axis + Blank-fill) for a directly opened work —
+      // the same step the queue loader does, so the global switch applies here too.
+      await synthesizeDirectItem(videoId);
     } catch (e) {
       console.error('Failed to load video by ID:', e);
     }
@@ -855,7 +897,25 @@ async function loadFromParams() {
     }
     // Try to auto-detect multi-axis scripts
     await autoDetectScripts(videoUrl);
+    await synthesizeDirectItem(videoUrl);
   }
+}
+
+// Synthesis for items opened by URL (?id= / ?video=) rather than from the
+// queue: no donor pool, the library style table (when the switch is on).
+async function synthesizeDirectItem(itemId) {
+  let targetMs = l0DurationMs();
+  const vidMs = await waitForVideoDurationMs(4000);
+  targetMs = Math.max(targetMs, vidMs);
+  if (targetMs <= 0) targetMs = 60000;
+  _synthTargetMs = targetMs;
+  _synthPool = null;
+  _synthItemId = String(itemId || '');
+  bfSnapshotOriginal();
+  await applySynthesis();
+  updateScriptInfo();
+  drawTimeline();
+  if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
 }
 
 async function loadFunscriptsFromLinks(fLinks, videoUrl) {
@@ -1002,12 +1062,93 @@ const BORROW_MIN_AXIS_RANGE = 6;    // donor axis flatter than this = not driven
 const BORROW_SAMPLE_PER_CYCLE = 14; // synthesized points per oscillation cycle
 const BORROW_PROM = 6;              // pos-unit prominence for stroke/peak detection
 // --- gentleness / device-safety controls (tune these if it feels too much) ---
-const BORROW_INTENSITY = 0.6;       // global amplitude scale (0..1) — lower = gentler
-const BORROW_MAX_ACTIVE_AXES = 2;   // how many secondary axes move at once per phrase
+// Both are user settings now (library page ⚙ / localStorage); the constants
+// are the defaults. Hard caps below (amplitude, velocity) still apply on top.
+const BORROW_INTENSITY = 0.6;       // default global amplitude scale (0..1) — lower = gentler
+const BORROW_MAX_ACTIVE_AXES = 2;   // default: how many secondary axes move at once per phrase
+function borrowIntensity() {
+  const v = parseFloat(localStorage.getItem('erodeck_borrow_intensity'));
+  return isFinite(v) ? Math.min(1, Math.max(0.2, v)) : BORROW_INTENSITY;
+}
+function borrowMaxActiveAxes() {
+  const v = parseInt(localStorage.getItem('erodeck_borrow_axes') || '', 10);
+  return isFinite(v) && v >= 1 && v <= 3 ? v : BORROW_MAX_ACTIVE_AXES;
+}
+// Deterministic per-work synthesis when "fixed per work" is on: the same
+// video always gets the same axes. Otherwise Math.random.
+let _synthItemId = '';
+let synthRng = Math.random;
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hashString(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function pickSynthRng() {
+  const fixed = localStorage.getItem('erodeck_borrow_seeded') === '1';
+  synthRng = (fixed && _synthItemId) ? mulberry32(hashString(_synthItemId)) : Math.random;
+}
+// Library-wide style table (server: /api/library/axis-styles). Cached for the
+// session; refreshed when the server still has sets to analyse.
+let _axisStyleTable = null;
+let _axisStyleTableAt = 0;
+async function loadAxisStyleTable() {
+  const fresh = _axisStyleTable && (Date.now() - _axisStyleTableAt) < 6 * 3600 * 1000;
+  if (fresh) return _axisStyleTable;
+  try {
+    const resp = await fetch('/api/library/axis-styles');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+    const list = Array.isArray(data.styles) ? data.styles.map(e => e.axes).filter(Boolean) : [];
+    if (list.length) { _axisStyleTable = list; _axisStyleTableAt = data.pending > 0 ? 0 : Date.now(); }
+    else if (!_axisStyleTable) _axisStyleTable = [];
+  } catch (e) {
+    console.warn('[FunLib] axis-style table unavailable:', e.message);
+    if (!_axisStyleTable) _axisStyleTable = [];
+  }
+  return _axisStyleTable;
+}
+function synthCanBorrow() {
+  // only single-axis (L0-only) originals get synthesised axes
+  if (!_origFunscripts) return false;
+  const ids = Object.keys(_origFunscripts);
+  return ids.length === 1 && ids[0] === 'L0';
+}
 const BORROW_MAX_AXIS_VEL = 150;    // peak axis speed cap (pos-units/sec) — anti-strain/slip
+// Twist (R0) only rotates the receiver, it never moves the device's position,
+// so its limits are looser than the axes that do (still capped, just wider).
+const BORROW_AXIS_LIMITS = { R0: { vel: 300, drift: 30 } };
+function borrowMaxVel(aid) { return (BORROW_AXIS_LIMITS[aid] && BORROW_AXIS_LIMITS[aid].vel) || BORROW_MAX_AXIS_VEL; }
+function borrowCenterDrift(aid) { return (BORROW_AXIS_LIMITS[aid] && BORROW_AXIS_LIMITS[aid].drift) || BORROW_CENTER_DRIFT; }
 // per-axis amplitude ceiling (± from centre, 0-100 units). Tilt/rotate axes stay
 // subtle; real scripts rarely swing these far continuously.
-const BORROW_AMP_CAP = { L1: 16, L2: 16, R0: 20, R1: 20, R2: 20, V0: 35, V1: 35 };
+const BORROW_AMP_CAP = { L1: 16, L2: 16, R0: 40, R1: 20, R2: 20, V0: 35, V1: 35 };
+const BORROW_CENTER_DRIFT = 15;     // a style's centre may sit at most this far from 50
+// Hard slew-rate limit on a finished synthesized series (pos-units/sec): no
+// sample may move faster than this, whatever the phrase maths produced.
+function slewLimit(actions, maxVelPerSec) {
+  if (!actions || actions.length < 2) return actions;
+  const out = [{ at: actions[0].at, pos: actions[0].pos }];
+  for (let i = 1; i < actions.length; i++) {
+    const prev = out[i - 1];
+    const dt = Math.max(1, actions[i].at - prev.at) / 1000;
+    const maxStep = maxVelPerSec * dt;
+    let pos = actions[i].pos;
+    if (pos > prev.pos + maxStep) pos = prev.pos + maxStep;
+    else if (pos < prev.pos - maxStep) pos = prev.pos - maxStep;
+    out.push({ at: actions[i].at, pos: Math.round(pos * 10) / 10 });
+  }
+  return out;
+}
 const donorFileCache = {};          // url -> parsed JSON | null (per session)
 const AXIS_ID_SET = new Set(AXES.map(a => a.id));
 
@@ -1065,7 +1206,7 @@ function computeStylePhrases(totalMs) {
   const out = [];
   let cur = 0;
   while (cur < totalMs - 1) {
-    const win = BORROW_PHRASE_MIN + Math.random() * (BORROW_PHRASE_MAX - BORROW_PHRASE_MIN);
+    const win = BORROW_PHRASE_MIN + synthRng() * (BORROW_PHRASE_MAX - BORROW_PHRASE_MIN);
     const end = Math.min(totalMs, cur + win);
     out.push([cur, end]);
     cur = end;
@@ -1273,10 +1414,16 @@ function analyzeDonorStyle(donor) {
 // re-rolls a donor's style; axis phase is integrated continuously and the
 // centre/amplitude/phase are eased between phrases (TAU) so seams glide.
 async function applyBorrowedMultiAxis(borrowPool, targetMs) {
-  if (!Array.isArray(borrowPool) || borrowPool.length === 0) return;
   if (!targetMs || targetMs <= 0) return;
-  let donors = await Promise.all(borrowPool.map(fetchDonorAxes));
-  donors = donors.filter(d => d && Object.keys(d.axes).length > 0);
+  pickSynthRng();
+  // Style sources, in order: donor scripts attached to the queue item (legacy
+  // Shuffle / Play All pools), else the library-wide style table, else presets.
+  let donors = [];
+  if (Array.isArray(borrowPool) && borrowPool.length) {
+    donors = await Promise.all(borrowPool.map(fetchDonorAxes));
+    donors = donors.filter(d => d && Object.keys(d.axes).length > 0);
+  }
+  const styleTable = donors.length ? [] : await loadAxisStyleTable();
 
   const l0 = funscripts['L0'];
   const l0Actions = (l0 && l0.actions) ? l0.actions : [];
@@ -1288,14 +1435,16 @@ async function applyBorrowedMultiAxis(borrowPool, targetMs) {
   // only a small random SUBSET of its axes active that phrase. Driving all axes
   // at once is what overwhelmed the device; different phrases now emphasise
   // different axes, which also reads as more deliberate / script-like.
+  const maxActive = borrowMaxActiveAxes();
   const phraseStyles = phrases.map(() => {
     let st = null;
-    if (donors.length) st = analyzeDonorStyle(donors[Math.floor(Math.random() * donors.length)]);
-    st = st || BORROW_PRESETS[Math.floor(Math.random() * BORROW_PRESETS.length)];
+    if (donors.length) st = analyzeDonorStyle(donors[Math.floor(synthRng() * donors.length)]);
+    else if (styleTable.length) st = styleTable[Math.floor(synthRng() * styleTable.length)];
+    st = st || BORROW_PRESETS[Math.floor(synthRng() * BORROW_PRESETS.length)];
     const aids = Object.keys(st).filter(a => !funscripts[a]);
-    shuffleArray(aids);
+    shuffleArray(aids, synthRng);
     const sub = {};
-    for (const a of aids.slice(0, BORROW_MAX_ACTIVE_AXES)) sub[a] = st[a];
+    for (const a of aids.slice(0, maxActive)) sub[a] = st[a];
     return sub;
   });
 
@@ -1322,9 +1471,9 @@ async function applyBorrowedMultiAxis(borrowPool, targetMs) {
       while (fLoc * r > capHz && r > 0.06) r /= 2;
       const effFreq = Math.max(fLoc * r, 0.05);
       let amp = Math.min(Math.abs(sty.amp), BORROW_AMP_CAP[aid] || 20);
-      amp *= BORROW_INTENSITY * (0.4 + 0.6 * l0amp);
+      amp *= borrowIntensity() * (0.4 + 0.6 * l0amp);
       const peakVel = amp * 2 * Math.PI * effFreq; // pos-units/sec
-      if (peakVel > BORROW_MAX_AXIS_VEL) amp *= BORROW_MAX_AXIS_VEL / peakVel;
+      if (peakVel > borrowMaxVel(aid)) amp *= borrowMaxVel(aid) / peakVel;
       info[aid] = { ratio: r, amp: sty.amp < 0 ? -amp : amp };
     }
     return info;
@@ -1340,7 +1489,8 @@ async function applyBorrowedMultiAxis(borrowPool, targetMs) {
       while (pi < phrases.length - 1 && t >= phrases[pi][1]) pi++;
       const st = phraseStyles[pi][aid];
       const inf = st ? phraseInfo[pi][aid] : null;
-      const tgtC = st ? st.center : 50;        // rest at neutral when this axis is idle
+      const drift = borrowCenterDrift(aid);
+      const tgtC = st ? Math.max(50 - drift, Math.min(50 + drift, st.center)) : 50; // rest at neutral when idle; centre stays near it
       const tgtA = inf ? inf.amp : 0;          // axis idle this phrase -> amplitude fades to 0
       const tgtR = inf ? inf.ratio : (cR != null ? cR : 0.5);
       const tgtPh = st ? st.phaseRad : (cPh != null ? cPh : 0);
@@ -1352,10 +1502,11 @@ async function applyBorrowedMultiAxis(borrowPool, targetMs) {
       prevPhase = ph.phase;
       const ampScale = ph.idle ? BORROW_IDLE_AMP : 1;
       let pos = cC + cA * ampScale * Math.cos(runPhase + cPh);
-      pos = Math.max(0, Math.min(100, pos));
+      const lim = (BORROW_AMP_CAP[aid] || 20) + borrowCenterDrift(aid);
+      pos = Math.max(50 - lim, Math.min(50 + lim, pos));
       arr.push({ at: Math.round(t), pos: Math.round(pos * 10) / 10 });
     }
-    out[aid] = arr;
+    out[aid] = slewLimit(arr, borrowMaxVel(aid));
   }
 
   let added = 0;
@@ -1367,7 +1518,7 @@ async function applyBorrowedMultiAxis(borrowPool, targetMs) {
     added++;
   }
   console.log('[FunLib] borrow(L0-clock): added ' + added + ' axes, ' + phrases.length +
-    ' phrases, ' + donors.length + ' donors, spacing ' + Math.round(spacing) + 'ms, L0~' +
+    ' phrases, ' + (donors.length ? donors.length + ' donors' : styleTable.length + ' library styles') + ', spacing ' + Math.round(spacing) + 'ms, L0~' +
     (globalFreq * 60).toFixed(0) + 'bpm');
 }
 
@@ -1637,9 +1788,11 @@ function bfRestoreOriginal() {
 }
 // Apply the currently-enabled synthesis onto the (already-loaded) originals.
 async function applySynthesis() {
-  borrowEnabled = localStorage.getItem('erodeck_borrow_multiaxis') !== '0';
+  borrowEnabled = localStorage.getItem('erodeck_borrow_multiaxis') === '1';   // off unless switched on (matches the sidebar)
   blankFillEnabled = localStorage.getItem('erodeck_blank_fill') === '1';
-  if (borrowEnabled && _synthPool) await applyBorrowedMultiAxis(_synthPool, _synthTargetMs); // borrow first: reads the real L0 as its clock
+  // borrow first (it reads the real L0 as its clock): attached donors, or the
+  // library style table for any single-axis item
+  if (borrowEnabled && (_synthPool || synthCanBorrow())) await applyBorrowedMultiAxis(_synthPool, _synthTargetMs);
   if (blankFillEnabled) applyBlankFill(_synthTargetMs);                                       // then fill the (still-idle) gaps
 }
 // Live re-bake for the current item (used by the phone toggles): restore the
@@ -2007,6 +2160,15 @@ function setupControls() {
         triggerSeekRamp();
         timingSource.currentTime = Math.min(timingSource.duration || 0, timingSource.currentTime + 5);
         break;
+      case '[':
+        setPlaybackRate(playbackRate - 0.05);
+        break;
+      case ']':
+        setPlaybackRate(playbackRate + 0.05);
+        break;
+      case '\\':
+        setPlaybackRate(1);
+        break;
       case 'ArrowLeft':
         e.preventDefault();
         adjustGlobalSpeed(-0.1);
@@ -2244,9 +2406,10 @@ function adjustGlobalSpeed(delta) {
   saveSettings();
 }
 
-function shuffleArray(arr) {
+function shuffleArray(arr, rng) {
+  const rand = typeof rng === 'function' ? rng : Math.random;
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rand() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -3157,7 +3320,7 @@ function buildRangeControls() {
       </div>
       <div class="axis-small-controls">
         <div class="small-slider-wrap">
-          <span>Spd:</span>
+          <span>Amp:</span>
           <input type="range" id="spd_${axis.id}" min="0.1" max="3.0" step="0.1" value="${s.speed}">
           <span class="small-val" id="spdVal_${axis.id}">${s.speed.toFixed(1)}x</span>
         </div>
@@ -3884,6 +4047,7 @@ async function playQueueItem(index) {
       // Synthesis (Random multi-axis + Blank-fill), re-bakeable from the remote.
       _synthTargetMs = maxDur * 1000;
       _synthPool = resolveBorrowPool(item);
+      _synthItemId = String(item && item.id || '');
       bfSnapshotOriginal();
       await applySynthesis();
       if (gen !== queueLoadGen) return;
@@ -3891,6 +4055,7 @@ async function playQueueItem(index) {
 
       // Create VirtualTimer
       const vt = new VirtualTimer(maxDur);
+      vt.playbackRate = playbackRate;
       timingSource = vt;
 
       // Wire events
@@ -3982,6 +4147,7 @@ async function playQueueItem(index) {
       if (targetMs <= 0) targetMs = 60000;
       _synthTargetMs = targetMs;
       _synthPool = resolveBorrowPool(item);
+      _synthItemId = String(item && item.id || '');
       bfSnapshotOriginal();
       await applySynthesis();
       if (gen !== queueLoadGen) return;

@@ -1714,6 +1714,7 @@
         '<button id="ed-history-btn"><span style="font-size:14px">&#128336;</span> History</button>',
         '<button id="ed-trash-btn"><span style="font-size:14px">&#128465;</span> Trash</button>',
         '<button id="ed-noscript-btn"><span style="font-size:14px">&#128683;</span> No Script</button>',
+        '<button id="ed-borrow-btn" title="單軸作品播放時自動生成其他軸（風格取自媒體庫）；任何播放方式都適用"><span style="font-size:14px">&#127922;</span> Random multi-axis</button>',
         '<div style="display:flex;gap:4px;padding:0 0 0 0">',
         '<button id="ed-multi-btn" style="flex:1;justify-content:center"><span style="font-size:12px">&#9733;</span> Multi</button>',
         '<button id="ed-single-btn" style="flex:1;justify-content:center"><span style="font-size:12px">&#9679;</span> Single</button>',
@@ -1754,6 +1755,22 @@
       // Wire up buttons
       document.getElementById('ed-device-btn').addEventListener('click', function() {
         if (paired) doUnpairDevice(); else doPairDevice();
+      });
+      // Random multi-axis: one global switch (the player reads the same flag for
+      // every playback path; the Shuffle / Play All checkboxes mirror it)
+      var borrowBtn = document.getElementById('ed-borrow-btn');
+      function syncBorrowUi() {
+        if (borrowBtn) borrowBtn.classList.toggle('active', borrowMultiAxis);
+        var a = document.getElementById('ed-chk-borrow'); if (a) a.textContent = borrowMultiAxis ? '\u2611' : '\u2610';
+        var b = document.getElementById('ed-chk-borrow-pa'); if (b) b.textContent = borrowMultiAxis ? '\u2611' : '\u2610';
+      }
+      window._edSyncBorrowUi = syncBorrowUi;
+      syncBorrowUi();
+      if (borrowBtn) borrowBtn.addEventListener('click', function() {
+        borrowMultiAxis = !borrowMultiAxis;
+        localStorage.setItem('erodeck_borrow_multiaxis', borrowMultiAxis ? '1' : '0');
+        syncBorrowUi();
+        showToast('Random multi-axis ' + (borrowMultiAxis ? 'on' : 'off'));
       });
       document.getElementById('ed-queue-btn').addEventListener('click', function() {
         var queue = getQueue();
@@ -1801,6 +1818,7 @@
         document.getElementById('ed-chk-borrow').textContent = borrowMultiAxis ? '☑' : '☐';
         var pa = document.getElementById('ed-chk-borrow-pa');
         if (pa) pa.textContent = borrowMultiAxis ? '☑' : '☐';
+        if (window._edSyncBorrowUi) window._edSyncBorrowUi();
       });
       shuffleMenu.appendChild(borrowWrap);
 
@@ -1934,6 +1952,7 @@
         borrowMultiAxis = !borrowMultiAxis;
         localStorage.setItem('erodeck_borrow_multiaxis', borrowMultiAxis ? '1' : '0');
         document.getElementById('ed-chk-borrow-pa').textContent = borrowMultiAxis ? '☑' : '☐';
+        if (window._edSyncBorrowUi) window._edSyncBorrowUi();
         var sh = document.getElementById('ed-chk-borrow');
         if (sh) sh.textContent = borrowMultiAxis ? '☑' : '☐';
       });

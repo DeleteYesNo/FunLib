@@ -2874,7 +2874,7 @@ function doTrash(scope) {
 let lastVariantKey = '';
 function renderVariantCard(state) {
   const list = Array.isArray(state.variants) ? state.variants : [];
-  const key = list.map(function (v) { return v.id + ':' + v.label; }).join('|') + '#' + (state.variantId || '');
+  const key = list.map(function (v) { return v.id + ':' + v.label + ':' + (v.author || ''); }).join('|') + '#' + (state.variantId || '');
   if (!list.length) { els.variantCard.style.display = 'none'; lastVariantKey = ''; return; }
   els.variantCard.style.display = '';
   if (key === lastVariantKey) return;
@@ -2884,7 +2884,7 @@ function renderVariantCard(state) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'loop-btn' + (v.id === state.variantId ? ' is-on' : '');
-    btn.textContent = (v.label || 'Variant') + (v.axisCount > 1 ? ' \u00b7 ' + v.axisCount + 'ax' : '');
+    btn.textContent = (v.label || 'Variant') + (v.author ? ' \u00b7 ' + v.author : '') + (v.axisCount > 1 ? ' \u00b7 ' + v.axisCount + 'ax' : '');
     btn.addEventListener('click', function () {
       if (v.id === state.variantId) return;
       Array.prototype.forEach.call(els.variantRow.children, function (b) { b.classList.remove('is-on'); });

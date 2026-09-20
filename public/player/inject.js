@@ -617,7 +617,7 @@
           'background:#1a1a2e', 'border:1px solid #444', 'border-radius:8px', 'padding:6px',
           'box-shadow:0 8px 24px rgba(0,0,0,0.6)', 'font-size:12px', 'color:#e4e4e7', 'text-align:left'
         ].join(';'));
-        var opts = [{ scope: 'variant', label: 'Move to trash: this script set' + (list.length > 1 && cur ? ' (' + cur.label + ')' : '') }];
+        var opts = [{ scope: 'variant', label: 'Move to trash: this script set' + (list.length > 1 && cur ? ' (' + cur.label + (cur.author ? ' \u00b7 ' + cur.author : '') + ')' : '') }];
         if (list.length > 1) opts.push({ scope: 'work', label: 'Move to trash: whole work (' + list.length + ' sets)' });
         opts.push({ scope: '', label: 'Cancel' });
         opts.forEach(function(o) {

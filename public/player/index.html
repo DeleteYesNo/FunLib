@@ -622,22 +622,46 @@ function renderVariantSelect() {
   for (const v of list) {
     const opt = document.createElement('option');
     opt.value = v.id;
-    opt.textContent = (v.label || (v.isPrimary ? 'Main' : 'Variant')) + (v.axisCount > 1 ? ' \u00b7 ' + v.axisCount + ' axes' : '');
+    opt.textContent = (v.label || (v.isPrimary ? 'Main' : 'Variant')) + (v.author ? ' \u00b7 ' + v.author : '') + (v.axisCount > 1 ? ' \u00b7 ' + v.axisCount + ' axes' : '');
     if (v.id === currentVariants.currentId) opt.selected = true;
     sel.appendChild(opt);
   }
   sel.style.display = '';
 }
 
-// Swap the script set of the current item without touching the video or the
-// playhead. Also rewrites the queue item so history / next play remember it.
+// First video URL of a variants-API entry ('' when it has none).
+function variantVideoUrl(v) {
+  const links = v && v.videoLinks ? v.videoLinks : {};
+  for (const u of Object.values(links)) if (typeof u === 'string' && u) return u;
+  return '';
+}
+function sameMediaUrl(a, b) {
+  try { return new URL(a, location.href).href === new URL(b, location.href).href; } catch (e) { return a === b; }
+}
+
+// Swap the script set of the current item, keeping the playhead. A variant
+// that has its own video (v2 "Work (Remake).mp4") also swaps the video and
+// resumes at the same position. Rewrites the queue item so history / next
+// play remember it.
 async function switchVariant(variantId) {
   if (!currentVariants || variantId === currentVariants.currentId) return false;
   const v = currentVariants.variants.find(x => x.id === variantId);
   if (!v) return false;
   const gen = ++variantSwitchGen;
   const item = (isQueueMode && currentQueueIndex >= 0) ? queue[currentQueueIndex] : null;
-  const videoUrl = item ? item.videoUrl : (isScriptOnly ? '' : (videoEl.currentSrc || videoEl.src || ''));
+  const curVideoUrl = item ? item.videoUrl : (isScriptOnly ? '' : (videoEl.currentSrc || videoEl.src || ''));
+  const ownVideoUrl = variantVideoUrl(v);
+  const swapVideo = !!(ownVideoUrl && curVideoUrl && !isScriptOnly && !sameMediaUrl(ownVideoUrl, curVideoUrl));
+  const videoUrl = swapVideo ? ownVideoUrl : curVideoUrl;
+  if (swapVideo) {
+    const resumeAt = videoEl.currentTime || 0;
+    const wasPlaying = !videoEl.paused && !videoEl.ended;
+    videoEl.addEventListener('loadedmetadata', function () {
+      try { videoEl.currentTime = Math.min(resumeAt, isFinite(videoEl.duration) ? videoEl.duration : resumeAt); } catch (e) {}
+      if (wasPlaying) videoEl.play().catch(function () {});
+    }, { once: true });
+    videoEl.src = ownVideoUrl;
+  }
   const prevAxes = Object.keys(funscripts);
   const releaseSynthPending = beginSynthPending();
   try {
@@ -665,6 +689,10 @@ async function switchVariant(variantId) {
     const links = v.funscriptLinks || {};
     item.scriptUrl = links.Default || links[Object.keys(links)[0]] || '';
     if (!item.videoUrl) item.funscriptLinks = links;
+    if (swapVideo) {
+      item.videoUrl = ownVideoUrl;
+      if (v.thumbnailUrl) item.thumbnailUrl = v.thumbnailUrl;
+    }
     persistQueueState();
     renderQueueList();
   }

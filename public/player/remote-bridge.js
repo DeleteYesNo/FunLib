@@ -1670,7 +1670,7 @@
       isFavorite: !!(typeof currentFavoriteInfo === 'function' && currentFavoriteInfo() && currentFavoriteInfo().isFavorite),
       variantId: (typeof currentVariants !== 'undefined' && currentVariants) ? currentVariants.currentId : '',
       variants: (typeof currentVariants !== 'undefined' && currentVariants && currentVariants.variants.length > 1)
-        ? currentVariants.variants.map(function (v) { return { id: v.id, label: v.label, isPrimary: !!v.isPrimary, axisCount: v.axisCount || 0 }; })
+        ? currentVariants.variants.map(function (v) { return { id: v.id, label: v.label, isPrimary: !!v.isPrimary, axisCount: v.axisCount || 0, author: v.author || '' }; })
         : [],
       // Phone library/queue control (see handleLibraryBuildQueue & friends).
       prefs: readPrefs(),

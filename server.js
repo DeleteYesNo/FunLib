@@ -627,6 +627,14 @@ try {
     _migDb.exec('CREATE INDEX IF NOT EXISTS idx_videos_workKey ON videos(workKey)')
     console.log('> Migration: added workKey / variantLabel / isPrimary / inheritAxes columns')
   }
+  // Sidecar v2 authorship (docs/library-layout.md): the topic OP and the
+  // author of each script set are distinct from the work's "(Author)" prefix.
+  if (!cols.includes('postedBy')) {
+    _migDb.exec("ALTER TABLE videos ADD COLUMN postedBy TEXT DEFAULT ''")
+    _migDb.exec("ALTER TABLE videos ADD COLUMN postedByURL TEXT DEFAULT ''")
+    _migDb.exec("ALTER TABLE videos ADD COLUMN variantAuthor TEXT DEFAULT ''")
+    console.log('> Migration: added postedBy / postedByURL / variantAuthor columns')
+  }
   _migDb.close()
 } catch (e) { /* DB may not exist yet, that's fine */ }
 
@@ -846,7 +854,7 @@ const SQL_PRIMARY_ONLY = "(isPrimary = 1 OR workKey = '' OR workKey IS NULL)"
 
 // Columns the phone grid needs. `SELECT *` would also ship threadURL/OP/avatar
 // text for up to ~6k rows when the remote asks for limit=0.
-const VIDEO_SLIM_COLUMNS = 'id, threadName, thumbnailUrl, videoLinks, funscriptLinks, threadPostDate, importDate, isFavorite, axisCount, duration, threadCategory, threadTags, threadOPName, sourceURL, workKey, variantLabel, isPrimary'
+const VIDEO_SLIM_COLUMNS = 'id, threadName, thumbnailUrl, videoLinks, funscriptLinks, threadPostDate, importDate, isFavorite, axisCount, duration, threadCategory, threadTags, threadOPName, sourceURL, workKey, variantLabel, isPrimary, postedBy, postedByURL, variantAuthor'
 
 const VIDEO_SORT_FIELDS = ['dateAdded', 'title', 'datePosted', 'favorites', 'duration', 'random']
 
@@ -3201,6 +3209,7 @@ async function updateMissingFunscriptLinks() {
 const AUTO_TAGS_FIXED = ['multi-axis', 'single-axis', 'script-only', 'variant']
 const AUTO_TAG_VARIANT_PREFIX = 'variant:'
 const SIDECAR_NAME = 'funlib.json'
+const SIDECAR_MAX_VERSION = 2 // v2: variants[] / posted_by / variants[].author
 
 function readSidecar(dir) {
   // The work folder's funlib.json, or the parent's when `dir` is an .alt*
@@ -3212,7 +3221,7 @@ function readSidecar(dir) {
       if (!fs.existsSync(p)) continue
       const data = JSON.parse(fs.readFileSync(p, 'utf8'))
       if (data && typeof data === 'object') {
-        if (data.version && data.version !== 1) console.log(`> Sidecar ${p}: version ${data.version} read as v1`)
+        if (data.version && data.version > SIDECAR_MAX_VERSION) console.log(`> Sidecar ${p}: version ${data.version} is newer than v${SIDECAR_MAX_VERSION}, read as v${SIDECAR_MAX_VERSION}`)
         return data
       }
     } catch (e) {
@@ -3274,6 +3283,9 @@ function rowMediaDir(row) {
 // A "work" is one video (or one script-only title). Every DB row is one script
 // set for it; rows that share a work have the same workKey and exactly one of
 // them is the primary. Rules (docs/library-layout.md):
+//   * a folder with a v2 sidecar (variants[]) is the work: every row whose
+//     script is listed in variants[] belongs to it, even a variant that has
+//     its own video ("Work (Remake).mp4")
 //   * flat variant "Work (Soft).funscript" next to "Work.mp4" → same work
 //   * ".alt*/ " subfolder rows (hardlinked video) → parent folder's work
 //   * script-only rows in "No Video/<Work>/" group by the folder name
@@ -3291,18 +3303,28 @@ function relPathFromMediaUrl(url) {
   try { return { folderIdx: parseInt(m[1]), rel: decodeURIComponent(m[2]).replace(/\\/g, '/') } } catch (e) { return null }
 }
 
-// workKey + base name for a row. Returns { key, base, workRel, altIndex }.
-function workGroupOf(row) {
+// workKey + base name for a row. Returns { key, base, workRel, altIndex, sv }
+// where sv is the sidecar variants[] entry the row matched (v2), or null.
+function workGroupOf(row, sidecar) {
   const vUrl = firstMediaUrl(row, 'videoLinks')
   const sUrl = firstMediaUrl(row, 'funscriptLinks')
   const loc = relPathFromMediaUrl(vUrl || sUrl)
-  if (!loc) return { key: '', base: '', workRel: '', altIndex: -1 }
+  if (!loc) return { key: '', base: '', workRel: '', altIndex: -1, sv: null }
   const dirRel = path.posix.dirname(loc.rel)
-  if (dirRel === '.' || dirRel === '') return { key: '', base: '', workRel: '', altIndex: -1 } // loose file in the media root
+  if (dirRel === '.' || dirRel === '') return { key: '', base: '', workRel: '', altIndex: -1, sv: null } // loose file in the media root
   const dirName = path.posix.basename(dirRel)
   const altM = dirName.match(/^(.*)\.alt(\d*)$/i)
-  let workRel, base, altIndex = -1
-  if (altM) {
+  let workRel, base, altIndex = -1, sv = null
+  if (!altM && sidecar && Array.isArray(sidecar.variants) && sidecar.variants.length) {
+    // v2 sidecar: the folder is the work. A row whose script set is listed in
+    // variants[] groups under the folder name, so "Work (Remake).mp4" with its
+    // own scripts is a variant of "Work" instead of a second card.
+    sv = sidecarVariantFor(sidecar, row, dirRel, loc.folderIdx)
+  }
+  if (sv) {
+    workRel = dirRel
+    base = dirName
+  } else if (altM) {
     // .alt*/ subfolder: the work is the parent folder's video named like the alt base
     workRel = path.posix.dirname(dirRel)
     base = altM[1]
@@ -3317,7 +3339,7 @@ function workGroupOf(row) {
     base = core.toLowerCase().startsWith(dirName.toLowerCase()) ? dirName : core
   }
   const key = loc.folderIdx + '|' + (workRel + '/' + base).toLowerCase()
-  return { key, base, workRel, altIndex }
+  return { key, base, workRel, altIndex, sv }
 }
 
 // Human label for a non-primary row derived from its name: "Work (Soft)" → "Soft",
@@ -3354,10 +3376,10 @@ function sidecarVariantFor(sidecar, row, workRel, folderIdx) {
 
 // Compute the metadata columns for one row. Returns the new values (only the
 // columns that differ from the row) or null when nothing changes.
-// group = { workKey, isPrimary, variantLabel, inheritAxes } from the grouping pass.
+// group = { workKey, isPrimary, variantLabel, inheritAxes, variantAuthor } from the grouping pass.
 function computeRowMetadata(row, sidecar, group) {
   const sc = sidecar || {}
-  const g = group || { workKey: '', isPrimary: 1, variantLabel: '', inheritAxes: 1 }
+  const g = group || { workKey: '', isPrimary: 1, variantLabel: '', inheritAxes: 1, variantAuthor: '' }
   const hasVideo = row.videoLinks && row.videoLinks !== '{}' && row.videoLinks !== ''
 
   // Author: sidecar wins; otherwise always re-derived from the name so a rule
@@ -3396,9 +3418,23 @@ function computeRowMetadata(row, sidecar, group) {
   let postDate = row.threadPostDate
   if (typeof sc.posted_at === 'string' && !isNaN(Date.parse(sc.posted_at))) postDate = new Date(sc.posted_at).toISOString()
 
+  // v2 authorship: the topic OP (sidecar wins, else whatever the row has) and
+  // the script set's own author (sidecar variants[].author only, recomputed).
+  let postedBy = row.postedBy || ''
+  let postedByURL = row.postedByURL || ''
+  if (typeof sc.posted_by === 'string' && sc.posted_by.trim()) {
+    postedBy = sc.posted_by.trim()
+    postedByURL = typeof sc.posted_by_url === 'string' && sc.posted_by_url.trim() ? sc.posted_by_url.trim() : ''
+    if (!postedByURL && sc.source && typeof sc.source.url === 'string' && /^https?:\/\//.test(sc.source.url)) {
+      try { postedByURL = new URL(sc.source.url).origin + '/u/' + encodeURIComponent(postedBy) } catch (e) {}
+    }
+  }
+  const variantAuthor = typeof g.variantAuthor === 'string' ? g.variantAuthor : ''
+
   const next = {
     threadOPName: author, threadTags: JSON.stringify(tags), threadCategory: category, sourceURL, threadID, threadPostDate: postDate,
     workKey: g.workKey, variantLabel: g.variantLabel, isPrimary: g.isPrimary ? 1 : 0, inheritAxes: g.inheritAxes ? 1 : 0,
+    postedBy, postedByURL, variantAuthor,
   }
   const changed = {}
   for (const [k, v] of Object.entries(next)) if (row[k] !== v) changed[k] = v
@@ -3408,7 +3444,7 @@ function computeRowMetadata(row, sidecar, group) {
 async function applyLibraryMetadata() {
   try {
     const db = openDb()
-    const rows = db.prepare("SELECT id, threadURL, threadID, threadName, threadTags, threadPostDate, threadCategory, threadOPName, videoLinks, funscriptLinks, axisCount, sourceURL, workKey, variantLabel, isPrimary, inheritAxes FROM videos WHERE threadURL LIKE 'local://%'").all()
+    const rows = db.prepare("SELECT id, threadURL, threadID, threadName, threadTags, threadPostDate, threadCategory, threadOPName, videoLinks, funscriptLinks, axisCount, sourceURL, workKey, variantLabel, isPrimary, inheritAxes, postedBy, postedByURL, variantAuthor FROM videos WHERE threadURL LIKE 'local://%'").all()
     const sidecarCache = new Map()
     const stmtCache = new Map()
     let updated = 0, withSidecar = 0, rowCount = 0
@@ -3425,7 +3461,7 @@ async function applyLibraryMetadata() {
         sidecar = sidecarCache.get(loc.dir)
       }
       if (sidecar) withSidecar++
-      const grp = workGroupOf(row)
+      const grp = workGroupOf(row, sidecar)
       info.set(row.id, { row, dir: loc ? loc.dir : '', folderIdx: loc ? loc.folderIdx : -1, sidecar, grp })
       if (grp.key) { if (!groups.has(grp.key)) groups.set(grp.key, []); groups.get(grp.key).push(row.id) }
     }
@@ -3437,7 +3473,7 @@ async function applyLibraryMetadata() {
       const base = members[0].grp.base
       // Sidecar "variants" list (v2) decides when present
       const scored = members.map(m => {
-        const sv = sidecarVariantFor(m.sidecar, m.row, m.grp.workRel, m.folderIdx)
+        const sv = m.grp.sv || sidecarVariantFor(m.sidecar, m.row, m.grp.workRel, m.folderIdx)
         const name = String(m.row.threadName || '')
         const exact = name.trim().toLowerCase() === base.toLowerCase()
         return { m, sv, exact }
@@ -3455,9 +3491,17 @@ async function applyLibraryMetadata() {
           label = typeof x.sv.label === 'string' ? x.sv.label.trim() : ''
           if (x.sv.inherit_axes === false) inheritAxes = 0
         }
+        if (!isPrimary && primary && x.sv && x.sv === primary.sv) {
+          // Two rows matched the same variants[] entry: a second encode of the
+          // same video ("Work.mkv" beside "Work.mp4"). Label it by its container
+          // instead of repeating the primary's label.
+          const ext = path.posix.extname(firstMediaUrl(x.m.row, 'videoLinks')).replace(/^./, '').toUpperCase()
+          label = ext || variantLabelFor(x.m.row, base, x.m.grp.altIndex)
+        }
         if (!isPrimary && !label) label = variantLabelFor(x.m.row, base, x.m.grp.altIndex)
         if (isPrimary && label.toLowerCase() === 'main') label = ''
-        decided.set(x.m.row.id, { workKey: members.length > 1 ? key : '', isPrimary: isPrimary ? 1 : 0, variantLabel: members.length > 1 || label ? label : '', inheritAxes })
+        const variantAuthor = x.sv && typeof x.sv.author === 'string' ? x.sv.author.trim() : ''
+        decided.set(x.m.row.id, { workKey: members.length > 1 ? key : '', isPrimary: isPrimary ? 1 : 0, variantLabel: members.length > 1 || label ? label : '', inheritAxes, variantAuthor })
       }
     }
 
@@ -3475,7 +3519,7 @@ async function applyLibraryMetadata() {
     for (const row of rows) {
       if (++rowCount % 50 === 0) await yieldToEventLoop()
       const i = info.get(row.id)
-      const g = decided.get(row.id) || { workKey: '', isPrimary: 1, variantLabel: '', inheritAxes: 1 }
+      const g = decided.get(row.id) || { workKey: '', isPrimary: 1, variantLabel: '', inheritAxes: 1, variantAuthor: '' }
       const changed = computeRowMetadata(row, i.sidecar, g)
       if (changed) batch.push({ id: row.id, changed })
       if (batch.length >= 200) { tx(batch); updated += batch.length; batch = [] }
@@ -3491,9 +3535,12 @@ async function applyLibraryMetadata() {
 }
 
 // --- Variants of one work (player selector) ---
-// GET /api/videos/:id/variants → { workKey, currentId, variants: [...] }
+// GET /api/videos/:id/variants → { workKey, currentId, author, postedBy, postedByURL, variants: [...] }
 // Each variant carries its *effective* funscriptLinks: its own files plus, when
-// inheritAxes is set, the primary's scripts for every axis it lacks.
+// inheritAxes is set, the primary's scripts for every axis it lacks. A variant
+// with its own video (v2 "Work (Remake).mp4") has its own videoLinks and
+// thumbnail; one without keeps the primary's (the scanner links it there).
+// author = the variant's script author (sidecar variants[].author, may be '').
 function effectiveLinks(row, primary) {
   let own = {}
   try { own = JSON.parse(row.funscriptLinks || '{}') } catch (e) {}
@@ -3523,10 +3570,15 @@ function serveVideoVariants(req, res, videoId) {
         id: r.id, threadName: r.threadName, label: r.isPrimary === 1 ? (r.variantLabel || 'Main') : (r.variantLabel || 'Variant'),
         isPrimary: r.isPrimary === 1, inheritAxes: r.inheritAxes !== 0, thumbnailUrl: r.thumbnailUrl, isFavorite: r.isFavorite === 1,
         videoLinks: vl, funscriptLinks: eff, ownFunscriptLinks: own, axisCount: Object.keys(eff).length, duration: r.duration || 0,
+        author: r.variantAuthor || '', ownVideo: Object.keys(vl).length > 0 && r.threadURL !== 'local://variant',
       }
     }).sort((a, b) => (b.isPrimary - a.isPrimary) || a.label.localeCompare(b.label))
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
-    res.end(JSON.stringify({ workKey: row.workKey || '', currentId: row.id, variants }))
+    res.end(JSON.stringify({
+      workKey: row.workKey || '', currentId: row.id, variants,
+      author: primary.threadOPName === 'Local Scan' ? '' : (primary.threadOPName || ''),
+      postedBy: primary.postedBy || '', postedByURL: primary.postedByURL || '',
+    }))
   } catch (e) {
     res.writeHead(500, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: e.message }))

@@ -368,6 +368,11 @@
       var tags = (v.threadTags || []).filter(function (t) { return t !== 'single-axis' && t !== 'non-vr'; }).slice(0, 5);
       var axes = v.axisCount || 0;
       var author = v.threadOPName && v.threadOPName !== 'Local Scan' ? v.threadOPName : '';
+      // Topic OP (sidecar posted_by); shown next to the work author when it differs
+      var poster = v.postedBy && v.postedBy.toLowerCase() !== author.toLowerCase() ? v.postedBy : '';
+      var posterHtml = poster
+        ? (v.postedByURL ? '<a class="poster" href="' + esc(v.postedByURL) + '" target="_blank" rel="noopener" title="發帖者 ' + esc(poster) + '">' + esc(poster) + '</a>' : '<span class="poster" title="發帖者">' + esc(poster) + '</span>')
+        : '';
       html += '<article class="card group rounded-lg" data-id="' + esc(v.id) + '">' +
         '<div class="thumb" title="播放">' +
           '<img src="' + esc(thumb) + '" alt="" loading="lazy">' +
@@ -379,7 +384,8 @@
         '<div class="meta">' +
           '<h3 class="title truncate" title="' + esc(v.threadName) + '">' + esc(v.threadName) + '</h3>' +
           '<div class="sub">' + (author ? '<span>' + esc(author) + '</span>' : '') +
-            (v.variantLabel ? '<span>· ' + esc(v.variantLabel) + '</span>' : '') +
+            (posterHtml ? '<span>' + (author ? '· ' : '') + '\uD83D\uDCDD ' + posterHtml + '</span>' : '') +
+            (v.variantLabel ? '<span>· ' + esc(v.variantLabel) + (v.variantAuthor ? ' (' + esc(v.variantAuthor) + ')' : '') + '</span>' : '') +
             (v.threadPostDate ? '<span>· ' + fmtDate(v.threadPostDate) + '</span>' : '') + '</div>' +
           '<div class="tags">' + tags.map(function (t) { return '<span class="t" data-tag="' + esc(t) + '">' + esc(t) + '</span>'; }).join('') + '</div>' +
           '<div class="actions">' +

@@ -747,6 +747,32 @@ async function toggleFavorite() {
 }
 window.toggleFavorite = toggleFavorite;
 
+// Favorites can change while this tab is not looking (library page, phone
+// library via REST): re-read the current work's rows when the window comes
+// back, or when the bridge asks (refresh_favorite).
+let favRefreshAt = 0;
+async function refreshFavoriteState(force) {
+  if (!currentVariants || !currentVariants.currentId) return false;
+  if (!force && Date.now() - favRefreshAt < 3000) return false;
+  favRefreshAt = Date.now();
+  const gen = variantSwitchGen;
+  const data = await fetchVariants(currentVariants.currentId);
+  if (!data || gen !== variantSwitchGen || !currentVariants) return false;
+  let changed = false;
+  for (const v of currentVariants.variants) {
+    const n = data.variants.find(x => x.id === v.id);
+    if (n && !!n.isFavorite !== !!v.isFavorite) { v.isFavorite = !!n.isFavorite; changed = true; }
+  }
+  if (changed) {
+    renderFavBtn();
+    if (typeof window.notifyRemoteStateChange === 'function') window.notifyRemoteStateChange(true);
+  }
+  return changed;
+}
+window.refreshFavoriteState = refreshFavoriteState;
+window.addEventListener('focus', () => { refreshFavoriteState(false); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshFavoriteState(false); });
+
 // ---- Trash (soft delete; docs/library-layout.md) ----
 // What "delete" would act on right now: the current script set and its work.
 function currentTrashTarget() {

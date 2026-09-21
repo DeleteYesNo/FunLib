@@ -52,7 +52,7 @@ const PLAYALL_AXIS_LABELS = { all: 'All', multi: 'Multi-axis', single: 'Single-a
 const DEFAULT_VIEW = {
   search: '', sort: 'dateAdded', order: 'desc', seed: 0,
   favorite: false, media: '', axis: '', axisNames: [], axisNamesMode: 'any',
-  noscript: false, hasScript: false, category: '', tag: ''
+  noscript: false, hasScript: false, category: '', tags: [], tagsNot: []
 };
 
 function $(id) { return document.getElementById(id); }
@@ -133,6 +133,7 @@ function askText(question, suggested) {
 }
 
 // ---- persisted view state -----------------------------------------------------
+function uniq(a) { return a.filter(function(x, i) { return a.indexOf(x) === i; }); }
 function sanitizeView(raw) {
   const v = Object.assign({}, DEFAULT_VIEW);
   if (!raw || typeof raw !== 'object') return v;
@@ -151,7 +152,11 @@ function sanitizeView(raw) {
   v.noscript = !!raw.noscript;
   v.hasScript = !!raw.hasScript && !v.noscript;
   v.category = (raw.category === '' || raw.category == null) ? '' : String(raw.category);
-  v.tag = typeof raw.tag === 'string' ? raw.tag : '';
+  // tags: every one must be present; tagsNot: none may be. `tag` (a string)
+  // is the older single-tag view, folded into tags.
+  const strs = function(x) { return Array.isArray(x) ? x.filter(function(s) { return typeof s === 'string' && s; }) : []; };
+  v.tags = uniq(strs(raw.tags).concat(typeof raw.tag === 'string' && raw.tag ? [raw.tag] : []));
+  v.tagsNot = uniq(strs(raw.tagsNot)).filter(function(t) { return v.tags.indexOf(t) < 0; });
   return v;
 }
 function loadView() {
@@ -180,7 +185,8 @@ function queryFromView(v) {
   if (v.noscript) q.noscript = '1';
   if (v.hasScript) q.hasScript = '1';
   if (v.category !== '') q.categories = [Number(v.category)];
-  if (v.tag) q.tags = [v.tag];
+  if (v.tags.length) q.tags = v.tags.slice();
+  if (v.tagsNot.length) q.tagsNot = v.tagsNot.slice();
   return q;
 }
 function buildParams(v, pageNo, limit) {
@@ -340,7 +346,8 @@ function activeFilters(v) {
   if (v.hasScript) out.push({ key: 'hasScript', label: 'Has script', clear: { hasScript: false } });
   if (v.noscript) out.push({ key: 'noscript', label: 'No script', clear: { noscript: false } });
   if (v.category !== '') out.push({ key: 'category', label: categoryName(v.category), clear: { category: '' } });
-  if (v.tag) out.push({ key: 'tag', label: '#' + v.tag, clear: { tag: '' } });
+  v.tags.forEach(function(t) { out.push({ key: 'tag', label: '#' + t, clear: { tags: v.tags.filter(function(x) { return x !== t; }) } }); });
+  v.tagsNot.forEach(function(t) { out.push({ key: 'tagNot', label: '− #' + t, clear: { tagsNot: v.tagsNot.filter(function(x) { return x !== t; }) } }); });
   return out;
 }
 function filterCount(v) { return activeFilters(v).filter(function(f) { return f.key !== 'search'; }).length; }
@@ -487,6 +494,40 @@ function updateCardFav(v) {
   const star = card.querySelector('.lib-ov.star');
   if (star) star.hidden = !v.isFavorite;
 }
+// Favorites change behind the phone's back (desktop player heart, library
+// page, another phone). Re-read the id list — a few hundred ids at most —
+// and patch the stars; with the Favorites filter on, reload the list so new
+// ones appear and removed ones go.
+const FAV_SYNC_MIN_MS = 4000;
+let favSyncAt = 0;
+let favSyncBusy = false;
+function refreshFavorites(force) {
+  if (favSyncBusy || !loadedOnce) return;
+  if (!force && Date.now() - favSyncAt < FAV_SYNC_MIN_MS) return;
+  favSyncAt = Date.now();
+  if (view.favorite) {
+    if (!loading) loadPage(true);
+    return;
+  }
+  favSyncBusy = true;
+  fetch('/api/library/favorites', { cache: 'no-store' })
+    .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function(d) {
+      const ids = {};
+      (d && Array.isArray(d.ids) ? d.ids : []).forEach(function(id) { ids[String(id)] = true; });
+      let changed = false;
+      items.forEach(function(v) {
+        const on = !!ids[String(v.id)];
+        if (on !== !!v.isFavorite) { v.isFavorite = on; updateCardFav(v); changed = true; }
+      });
+      if (changed && sheetIsOpen()) refreshSheet();
+    })
+    .catch(function() {})
+    .then(function() { favSyncBusy = false; });
+}
+document.addEventListener('visibilitychange', function() {
+  if (!document.hidden && currentView() === 'library') refreshFavorites(false);
+});
 function currentPlayingId(state) {
   const idx = state.currentQueueIndex;
   const list = state.queueItems;
@@ -684,7 +725,7 @@ function openFiltersSheet() {
       list.push({ icon: '▤', label: 'Category', sub: v.category !== '' ? categoryName(v.category) : 'Any', active: v.category !== '', onClick: openCategorySheet });
     }
     if (facets && facets.tags.length) {
-      list.push({ icon: '#', label: 'Tag', sub: v.tag || 'Any', active: !!v.tag, onClick: openTagSheet });
+      list.push({ icon: '#', label: 'Tags', sub: tagsSummary(v), active: !!(v.tags.length || v.tagsNot.length), onClick: openTagSheet });
     }
     const count = filterCount(v);
     return {
@@ -692,7 +733,7 @@ function openFiltersSheet() {
       items: list,
       footer: { buttons: [
         { label: 'Clear filters', disabled: count === 0, keepOpen: true, onClick: function() {
-          applyView({ favorite: false, media: '', axis: '', axisNames: [], noscript: false, hasScript: false, category: '', tag: '' });
+          applyView({ favorite: false, media: '', axis: '', axisNames: [], noscript: false, hasScript: false, category: '', tags: [], tagsNot: [] });
         } },
         { label: 'Done', onClick: function() { closeSheet(); } }
       ] }
@@ -744,16 +785,50 @@ function openCategorySheet() {
   });
 }
 
+// '' | 'in' (must have) | 'out' (must not have) for one tag in the current view.
+function tagState(name) {
+  if (view.tags.indexOf(name) >= 0) return 'in';
+  if (view.tagsNot.indexOf(name) >= 0) return 'out';
+  return '';
+}
+function tagsSummary(v) {
+  const parts = v.tags.map(function(t) { return '+' + t; }).concat(v.tagsNot.map(function(t) { return '−' + t; }));
+  return parts.length ? parts.join(' ') : 'Any';
+}
+// A tap cycles must have → must not have → off.
+function cycleTag(name) {
+  const st = tagState(name);
+  const tags = view.tags.filter(function(t) { return t !== name; });
+  const not = view.tagsNot.filter(function(t) { return t !== name; });
+  if (st === '') tags.push(name); else if (st === 'in') not.push(name);
+  applyView({ tags: tags, tagsNot: not });
+}
 function openTagSheet() {
   openSheet(function() {
-    const list = [{ label: 'Any tag', active: !view.tag, keepOpen: true, onClick: function() { applyView({ tag: '' }); sheetBack(); } }];
-    (facets ? facets.tags : []).forEach(function(t) {
-      list.push({
-        label: t.name, sub: formatNum(t.count), active: t.name === view.tag, keepOpen: true,
-        onClick: function() { applyView({ tag: t.name }); sheetBack(); }
-      });
+    const all = facets ? facets.tags : [];
+    const picked = all.filter(function(t) { return tagState(t.name) !== ''; });
+    const rest = all.filter(function(t) { return tagState(t.name) === ''; });
+    const list = [
+      { static: true, label: 'Tap a tag: ✓ must have → ✕ must not have → off', sub: 'Every ✓ tag has to match; anything carrying a ✕ tag is left out.' },
+      { label: 'Clear tags', disabled: !picked.length, keepOpen: true, onClick: function() { applyView({ tags: [], tagsNot: [] }); } },
+      { separator: true }
+    ];
+    picked.concat(rest).forEach(function(t) {
+      const st = tagState(t.name);
+      const item = {
+        icon: st === 'in' ? '✓' : (st === 'out' ? '✕' : '#'),
+        label: t.name,
+        sub: formatNum(t.count) + (st === 'in' ? ' · must have' : (st === 'out' ? ' · must not have' : '')),
+        active: st === 'in', keepOpen: true,
+        onClick: function() { cycleTag(t.name); }
+      };
+      if (st === 'out') item.trailing = { label: '−', onClick: function() { cycleTag(t.name); } };
+      list.push(item);
     });
-    return { title: 'Tag', subtitle: (facets ? facets.tags.length : 0) + ' tags', items: list };
+    return {
+      title: 'Tags', subtitle: tagsSummary(view) + ' · ' + all.length + ' tags', items: list,
+      footer: { buttons: [{ label: 'Done', onClick: function() { sheetBack(); } }] }
+    };
   });
 }
 
@@ -845,6 +920,8 @@ function toggleFavorite(v) {
       updateCardFav(v);
       if (sheetIsOpen()) refreshSheet();
       showToast(v.isFavorite ? 'Added to favorites' : 'Removed from favorites');
+      // the desktop player's heart (and our status card) show its own copy
+      if (String(v.id) === lastPlayingId && typeof sendCommand === 'function') sendCommand('refresh_favorite');
     })
     .catch(function(err) {
       v.isFavorite = before;
@@ -1068,6 +1145,8 @@ let lastPlaylistsRef;
 let lastHistoryRef;
 let lastPlayingId = '';
 let lastBusy = false;
+let lastFavPid = null;
+let lastFavOn = false;
 window.onRemoteState = function(state) {
   const s = state || {};
   const prefsJson = JSON.stringify(s.prefs || null) + (s.borrow ? '1' : '0') + (s.blankFill ? '1' : '0');
@@ -1090,6 +1169,11 @@ window.onRemoteState = function(state) {
     lastPlayingId = pid;
     updatePlayingHighlight();
   }
+  // Same item, heart flipped on the desktop → our cards are stale.
+  const favOn = !!s.isFavorite;
+  if (lastFavPid !== null && pid === lastFavPid && favOn !== lastFavOn) refreshFavorites(true);
+  lastFavPid = pid;
+  lastFavOn = favOn;
   const busy = !!s.libraryBusy;
   if (busy !== lastBusy) {
     lastBusy = busy;
@@ -1100,6 +1184,7 @@ window.onRemoteState = function(state) {
 window.onRemoteViewChange = function(name) {
   if (name !== 'library') return;
   ensureFacets(false);
+  refreshFavorites(false);
   if (!loadedOnce && !loading) loadPage(true);
   else if (sentinelNear()) maybeLoadMore();
 };

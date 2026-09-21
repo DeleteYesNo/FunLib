@@ -635,6 +635,13 @@ try {
     _migDb.exec("ALTER TABLE videos ADD COLUMN variantAuthor TEXT DEFAULT ''")
     console.log('> Migration: added postedBy / postedByURL / variantAuthor columns')
   }
+  // Thumbnail failure memo (generateAllThumbnails): JSON {key, reason, count,
+  // detail, at} for a video ffmpeg could not extract a frame from, so the
+  // startup batch stops retrying the same corrupt file on every launch.
+  if (!cols.includes('thumbFail')) {
+    _migDb.exec("ALTER TABLE videos ADD COLUMN thumbFail TEXT DEFAULT ''")
+    console.log('> Migration: added thumbFail column to videos table')
+  }
   _migDb.close()
 } catch (e) { /* DB may not exist yet, that's fine */ }
 
@@ -852,6 +859,27 @@ const SQL_HAS_VIDEO = "(videoLinks IS NOT NULL AND videoLinks != '' AND videoLin
 const SQL_NO_VIDEO = "(videoLinks IS NULL OR videoLinks = '' OR videoLinks = '{}')"
 const SQL_PRIMARY_ONLY = "(isPrimary = 1 OR workKey = '' OR workKey IS NULL)"
 
+// Tag filters shared by both /api/videos paths. threadTags is a JSON array
+// string, so a tag appears quoted ("tag"): tags[] must ALL match, tagsAny[]
+// needs at least one, tagsNot[] excludes a row that carries any of them.
+function tagParams(sp, name) {
+  return sp.getAll(name).map(t => String(t).replace(/"/g, '').trim()).filter(Boolean)
+}
+function pushTagFilters(whereParts, params, tags, tagsAny, tagsNot) {
+  for (const tag of tags) {
+    whereParts.push('threadTags LIKE ?')
+    params.push('%"' + tag + '"%')
+  }
+  if (tagsAny.length > 0) {
+    whereParts.push('(' + tagsAny.map(() => 'threadTags LIKE ?').join(' OR ') + ')')
+    for (const tag of tagsAny) params.push('%"' + tag + '"%')
+  }
+  for (const tag of tagsNot) {
+    whereParts.push('(threadTags IS NULL OR threadTags NOT LIKE ?)')
+    params.push('%"' + tag + '"%')
+  }
+}
+
 // Columns the phone grid needs. `SELECT *` would also ship threadURL/OP/avatar
 // text for up to ~6k rows when the remote asks for limit=0.
 const VIDEO_SLIM_COLUMNS = 'id, threadName, thumbnailUrl, videoLinks, funscriptLinks, threadPostDate, importDate, isFavorite, axisCount, duration, threadCategory, threadTags, threadOPName, sourceURL, workKey, variantLabel, isPrimary, postedBy, postedByURL, variantAuthor'
@@ -886,7 +914,9 @@ function serveVideosQuery(req, res) {
     const slim = q.get('slim') === '1'
     const search = q.get('search') || ''
     const categories = q.getAll('categories[]').map(Number).filter(n => !isNaN(n))
-    const tags = q.getAll('tags[]').map(t => String(t).replace(/"/g, '').trim()).filter(Boolean)
+    const tags = tagParams(q, 'tags[]')
+    const tagsAny = tagParams(q, 'tagsAny[]')
+    const tagsNot = tagParams(q, 'tagsNot[]')
     const noScript = q.get('noscript') === '1'
     const hasScript = q.get('hasScript') === '1'
     const axis = q.get('axis') || ''
@@ -908,11 +938,7 @@ function serveVideosQuery(req, res) {
       whereParts.push('threadCategory IN (' + categories.map(() => '?').join(',') + ')')
       params.push(...categories)
     }
-    // threadTags is a JSON array string, so a tag appears quoted; require ALL
-    for (const tag of tags) {
-      whereParts.push('threadTags LIKE ?')
-      params.push('%"' + tag + '"%')
-    }
+    pushTagFilters(whereParts, params, tags, tagsAny, tagsNot)
     if (noScript) whereParts.push(SQL_NO_SCRIPT)
     if (hasScript) whereParts.push(SQL_HAS_SCRIPT)
     if (axis === 'multi') {
@@ -1016,9 +1042,11 @@ function serveVideosPage(req, res) {
     const limit = parseInt(url.searchParams.get('limit') || '12')
     const search = url.searchParams.get('search') || ''
     const categories = url.searchParams.getAll('categories[]').map(Number).filter(n => !isNaN(n))
-    const tags = url.searchParams.getAll('tags[]').map(t => String(t).replace(/"/g, '').trim()).filter(Boolean)
-    // tagsAny[]: at least one of these (the library page's "any of" tag group)
-    const tagsAny = url.searchParams.getAll('tagsAny[]').map(t => String(t).replace(/"/g, '').trim()).filter(Boolean)
+    const tags = tagParams(url.searchParams, 'tags[]')
+    // tagsAny[]: at least one of these (the library page's "any of" tag group);
+    // tagsNot[]: none of these
+    const tagsAny = tagParams(url.searchParams, 'tagsAny[]')
+    const tagsNot = tagParams(url.searchParams, 'tagsNot[]')
     const media = url.searchParams.get('media') || ''
     const favorite = url.searchParams.get('favorite') === '1'
     const hasScript = url.searchParams.get('hasScript') === '1'
@@ -1053,16 +1081,7 @@ function serveVideosPage(req, res) {
       whereParts.push('threadCategory IN (' + categories.map(() => '?').join(',') + ')')
       params.push(...categories)
     }
-    // threadTags is a JSON array string, so a tag appears quoted; require ALL
-    // of tags[] and at least one of tagsAny[]
-    for (const tag of tags) {
-      whereParts.push('threadTags LIKE ?')
-      params.push('%"' + tag + '"%')
-    }
-    if (tagsAny.length > 0) {
-      whereParts.push('(' + tagsAny.map(() => 'threadTags LIKE ?').join(' OR ') + ')')
-      for (const tag of tagsAny) params.push('%"' + tag + '"%')
-    }
+    pushTagFilters(whereParts, params, tags, tagsAny, tagsNot)
     if (media === 'video') {
       whereParts.push(SQL_HAS_VIDEO)
     } else if (media === 'script') {
@@ -1246,6 +1265,22 @@ function computeLibraryFacets() {
     }
   } finally {
     db.close()
+  }
+}
+
+// GET /api/library/favorites → { ids: [...] }: every favorited row, variants
+// included. Tiny, so the phone can re-check after the desktop changed
+// favorites behind its back.
+function serveLibraryFavorites(req, res) {
+  try {
+    const db = openDb(true)
+    const ids = db.prepare('SELECT id FROM videos WHERE isFavorite = 1').all().map(r => r.id)
+    db.close()
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify({ ids }))
+  } catch (e) {
+    res.writeHead(500, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: e.message }))
   }
 }
 
@@ -1447,8 +1482,12 @@ function serveThumbnailFile(req, res) {
 }
 
 // --- Thumbnail generation with ffmpeg ---
+// Resolves { ok, reason, detail }. reason: 'timeout' (ffmpeg was killed after
+// 30 s — a busy disk, may well work next time), 'ffmpeg' (ffmpeg exited with
+// an error at every seek position — a corrupt or truncated file such as
+// "moov atom not found"; trying again is pointless) or 'empty' (no frame).
 function extractThumbnail(videoPath, outputPath) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     // Try at 10s, then 3s, then 0s
     const tryAt = (seconds) => {
       const args = [
@@ -1460,27 +1499,51 @@ function extractThumbnail(videoPath, outputPath) {
         '-y',
         outputPath,
       ]
-      execFile(FFMPEG_PATH, args, { timeout: 30000 }, (err) => {
-        if (!err && fs.existsSync(outputPath)) {
-          resolve(true)
-        } else if (seconds > 0) {
-          tryAt(seconds > 3 ? 3 : 0)
-        } else {
-          resolve(false)
-        }
+      execFile(FFMPEG_PATH, args, { timeout: 30000, maxBuffer: 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+        let size = 0
+        try { size = fs.statSync(outputPath).size } catch (e) {}
+        if (!err && size > 0) { resolve({ ok: true }); return }
+        // Never leave an empty or partial jpg behind: the next run would take
+        // it for a finished thumbnail.
+        try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath) } catch (e) {}
+        if (seconds > 0) { tryAt(seconds > 3 ? 3 : 0); return }
+        const timedOut = !!(err && (err.killed || err.signal))
+        // last two informative stderr lines (the "Error opening input file(s)" echoes add nothing)
+        const lines = String(stderr || '').trim().split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^Error opening input file/.test(l))
+        const detail = lines.slice(-2).join(' | ').slice(0, 200)
+        resolve({ ok: false, reason: timedOut ? 'timeout' : (err ? 'ffmpeg' : 'empty'), detail })
       })
     }
     tryAt(10)
   })
 }
 
+// Failure memo per row (videos.thumbFail, JSON {key, reason, count, detail,
+// at}). Keyed by the file's path, size and mtime, so a replaced or
+// re-downloaded file is tried again while the same broken file is not.
+// Timeouts get a few more chances before they count as final.
+const THUMB_FAIL_MAX_TIMEOUTS = 3
+function thumbFileKey(videoPath) {
+  try { const st = fs.statSync(videoPath); return videoPath + '|' + st.size + '|' + Math.floor(st.mtimeMs) } catch (e) { return videoPath }
+}
+function parseThumbFail(text) {
+  try { const o = JSON.parse(text || ''); return o && typeof o === 'object' ? o : null } catch (e) { return null }
+}
+function thumbFailIsFinal(memo, key) {
+  if (!memo || memo.key !== key) return false
+  if (memo.reason === 'timeout') return (memo.count || 0) >= THUMB_FAIL_MAX_TIMEOUTS
+  return true
+}
+
 let thumbnailGenerating = false
 
-async function generateAllThumbnails() {
+// opts.retryFailed: forget every failure memo first (manual retry via
+// /api/thumbnails/generate?retryFailed=1).
+async function generateAllThumbnails(opts) {
   if (thumbnailGenerating) return { status: 'already_running' }
   thumbnailGenerating = true
 
-  const results = { generated: 0, skipped: 0, failed: 0, errors: [] }
+  const results = { generated: 0, skipped: 0, failed: 0, givenUp: 0, markedFinal: 0, errors: [] }
 
   try {
     // Check ffmpeg exists
@@ -1490,10 +1553,17 @@ async function generateAllThumbnails() {
     }
 
     const db = openDb()
+    if (opts && opts.retryFailed) {
+      const n = db.prepare("UPDATE videos SET thumbFail = '' WHERE thumbFail IS NOT NULL AND thumbFail != ''").run().changes
+      console.log(`> Thumbnail generation: cleared ${n} failure memo(s), retrying them`)
+      results.retried = n
+    }
+    const setThumb = db.prepare("UPDATE videos SET thumbnailUrl = ?, thumbFail = '' WHERE id = ?")
+    const setFail = db.prepare('UPDATE videos SET thumbFail = ? WHERE id = ?')
 
     // Get all videos that still have placeholder thumbnails
     const rows = db.prepare(
-      "SELECT id, videoLinks, thumbnailUrl FROM videos WHERE thumbnailUrl LIKE '%svg%' OR thumbnailUrl IS NULL OR thumbnailUrl = ''"
+      "SELECT id, videoLinks, thumbnailUrl, thumbFail FROM videos WHERE thumbnailUrl LIKE '%.svg' OR thumbnailUrl IS NULL OR thumbnailUrl = ''"
     ).all()
 
     console.log(`> Thumbnail generation: ${rows.length} videos need thumbnails`)
@@ -1504,8 +1574,7 @@ async function generateAllThumbnails() {
 
       // Skip if already generated
       if (fs.existsSync(thumbPath)) {
-        const thumbUrl = '/thumbnails/' + encodeURIComponent(thumbFile)
-        db.prepare('UPDATE videos SET thumbnailUrl = ? WHERE id = ?').run(thumbUrl, row.id)
+        setThumb.run('/thumbnails/' + encodeURIComponent(thumbFile), row.id)
         results.skipped++
         continue
       }
@@ -1534,6 +1603,7 @@ async function generateAllThumbnails() {
       }
 
       if (!localVideoPath) {
+        // Not memoised: the drive may simply be unmounted right now.
         results.failed++
         results.errors.push({ id: row.id, error: 'No local video file found' })
         continue
@@ -1545,18 +1615,31 @@ async function generateAllThumbnails() {
         continue
       }
 
-      console.log(`> Generating thumbnail for: ${row.id}`)
-      const ok = await extractThumbnail(localVideoPath, thumbPath)
+      // Known bad file (same path / size / mtime as when it failed): don't
+      // spend three ffmpeg runs on it again.
+      const fileKey = thumbFileKey(localVideoPath)
+      const memo = parseThumbFail(row.thumbFail)
+      if (thumbFailIsFinal(memo, fileKey)) {
+        results.givenUp++
+        continue
+      }
 
-      if (ok) {
-        const thumbUrl = '/thumbnails/' + encodeURIComponent(thumbFile)
-        db.prepare('UPDATE videos SET thumbnailUrl = ? WHERE id = ?').run(thumbUrl, row.id)
+      console.log(`> Generating thumbnail for: ${row.id}`)
+      const r = await extractThumbnail(localVideoPath, thumbPath)
+
+      if (r.ok) {
+        setThumb.run('/thumbnails/' + encodeURIComponent(thumbFile), row.id)
         results.generated++
         console.log(`  -> OK: ${thumbFile}`)
       } else {
+        const sameStreak = memo && memo.key === fileKey && memo.reason === r.reason
+        const next = { key: fileKey, reason: r.reason, count: (sameStreak ? (memo.count || 0) : 0) + 1, detail: r.detail || '', at: new Date().toISOString() }
+        setFail.run(JSON.stringify(next), row.id)
+        const final = thumbFailIsFinal(next, fileKey)
+        if (final) results.markedFinal++
         results.failed++
-        results.errors.push({ id: row.id, error: 'ffmpeg extraction failed' })
-        console.log(`  -> FAILED`)
+        results.errors.push({ id: row.id, error: 'ffmpeg extraction failed (' + r.reason + ')', detail: r.detail || '', final })
+        console.log(`  -> FAILED (${r.reason}${final ? ', will not retry' : ''}) ${r.detail || ''}`)
       }
     }
 
@@ -1567,12 +1650,14 @@ async function generateAllThumbnails() {
   }
 
   thumbnailGenerating = false
-  console.log(`> Thumbnail generation complete: ${results.generated} generated, ${results.skipped} skipped, ${results.failed} failed`)
+  console.log(`> Thumbnail generation complete: ${results.generated} generated, ${results.skipped} skipped, ${results.failed} failed, ${results.givenUp} given up (known bad files)`)
   return { status: 'done', ...results }
 }
 
 function serveThumbnailGenerate(req, res) {
-  generateAllThumbnails().then((result) => {
+  let retryFailed = false
+  try { retryFailed = new URL(req.url, 'http://localhost').searchParams.get('retryFailed') === '1' } catch (e) {}
+  generateAllThumbnails({ retryFailed }).then((result) => {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(result))
   }).catch((e) => {
@@ -2903,6 +2988,8 @@ http.createServer = function(listener) {
       serveVideoList(req, res)
     } else if (pathname === '/api/library/axis-styles' && req.method === 'GET') {
       serveAxisStyles(req, res)
+    } else if (pathname === '/api/library/favorites' && req.method === 'GET') {
+      serveLibraryFavorites(req, res)
     } else if (pathname === '/api/library/facets' && req.method === 'GET') {
       serveLibraryFacets(req, res)
     } else if (pathname === '/api/videos/unmatched') {

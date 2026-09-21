@@ -1024,7 +1024,7 @@
       else if (Array.isArray(v)) v = v.join(',');
       params.set(k, String(v));
     }
-    const lists = ['categories', 'tags'];
+    const lists = ['categories', 'tags', 'tagsAny', 'tagsNot'];
     for (let j = 0; j < lists.length; j++) {
       const k = lists[j];
       const raw = q[k];
@@ -1511,6 +1511,10 @@
           break;
         case 'toggle_favorite':
           if (typeof toggleFavorite === 'function') return await toggleFavorite();
+          break;
+        case 'refresh_favorite':
+          // the phone changed a favorite through REST; re-read ours
+          if (typeof refreshFavoriteState === 'function') await refreshFavoriteState(true);
           break;
         case 'trash_current':
           if (typeof trashCurrent === 'function') return await trashCurrent(payload && payload.scope === 'work' ? 'work' : 'variant');

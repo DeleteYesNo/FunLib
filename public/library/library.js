@@ -35,6 +35,8 @@
     { key: 'other', title: '內容標籤', exclusive: false, match: function () { return true; }, anyMode: true, searchable: true, limit: 30 }
   ];
 
+  var TAG_CHIP_TITLE = '點一下＝要有這個標籤；再點一下＝排除有這個標籤的作品；第三下取消';
+
   // ── settings (localStorage) ──
   var SETTINGS_KEY = 'funlib_settings';
   var DEFAULTS = { cols: 5, rows: 2, blur: false, blurHover: true, cardTags: true, cardMeta: true, cardActions: true, newTab: true, anyMode: false };
@@ -58,7 +60,8 @@
   function pageSize() { return settings.cols * settings.rows; }
 
   // ── state (mirrored in the URL so inject.js's location.reload() keeps it) ──
-  var state = { q: '', page: 1, cats: [], tags: [], any: [], media: '', fav: false, variants: false };
+  // tags = must have every one, any = at least one of them, not = must have none
+  var state = { q: '', page: 1, cats: [], tags: [], any: [], not: [], media: '', fav: false, variants: false };
   var facets = { categories: [], tags: [] };
   var showAll = {};
   var groupQuery = {};
@@ -86,6 +89,7 @@
     state.cats = p.getAll('cat').map(Number).filter(function (n) { return !isNaN(n); });
     state.tags = p.getAll('tag').filter(Boolean);
     state.any = p.getAll('any').filter(Boolean);
+    state.not = p.getAll('not').filter(Boolean);
     state.media = p.get('media') || '';
     state.fav = p.get('fav') === '1';
     state.variants = p.get('variants') === 'all';
@@ -100,6 +104,7 @@
     state.cats.forEach(function (c) { p.append('cat', String(c)); });
     state.tags.forEach(function (t) { p.append('tag', t); });
     state.any.forEach(function (t) { p.append('any', t); });
+    state.not.forEach(function (t) { p.append('not', t); });
     if (state.media) p.set('media', state.media);
     if (state.fav) p.set('fav', '1');
     if (state.variants) p.set('variants', 'all');
@@ -107,7 +112,7 @@
     var url = location.pathname + (qs ? '?' + qs : '');
     if (push) history.pushState(null, '', url); else history.replaceState(null, '', url);
   }
-  function hasFilters() { return !!(state.q || state.cats.length || state.tags.length || state.any.length || state.media || state.fav); }
+  function hasFilters() { return !!(state.q || state.cats.length || state.tags.length || state.any.length || state.not.length || state.media || state.fav); }
 
   // ── tag classification ──
   function groupOf(tag) {
@@ -120,22 +125,36 @@
   function selectedInGroup(g) {
     if (g.param === 'media') return state.media ? [state.media] : [];
     if (g.param === 'cat') return state.cats.map(String);
-    return state.tags.concat(state.any).filter(function (t) { return g.match(t); });
+    return state.tags.concat(state.any, state.not).filter(function (t) { return g.match(t); });
   }
-  function isSelected(tag) { return state.tags.indexOf(tag) !== -1 || state.any.indexOf(tag) !== -1; }
+  // '' | 'in' (must have) | 'out' (must not have)
+  function tagState(tag) {
+    if (state.tags.indexOf(tag) !== -1 || state.any.indexOf(tag) !== -1) return 'in';
+    if (state.not.indexOf(tag) !== -1) return 'out';
+    return '';
+  }
+  function isSelected(tag) { return tagState(tag) !== ''; }
+  function dropTag(tag) {
+    state.tags = state.tags.filter(function (t) { return t !== tag; });
+    state.any = state.any.filter(function (t) { return t !== tag; });
+    state.not = state.not.filter(function (t) { return t !== tag; });
+  }
 
+  // One click = must have, a second = must not have, a third = off.
   function toggleTag(tag) {
     var g = groupOf(tag);
     var inAny = g.anyMode && settings.anyMode;
-    if (isSelected(tag)) {
-      state.tags = state.tags.filter(function (t) { return t !== tag; });
-      state.any = state.any.filter(function (t) { return t !== tag; });
-    } else {
+    var cur = tagState(tag);
+    dropTag(tag);
+    if (cur === '') {
       if (g.exclusive) {
         state.tags = state.tags.filter(function (t) { return !g.match(t); });
         state.any = state.any.filter(function (t) { return !g.match(t); });
+        state.not = state.not.filter(function (t) { return !g.match(t); });
       }
       if (inAny) state.any.push(tag); else state.tags.push(tag);
+    } else if (cur === 'in') {
+      state.not.push(tag);
     }
     state.page = 1;
     refresh(true);
@@ -164,8 +183,10 @@
   }
 
   // ── sidebar ──
-  function chipHtml(attr, value, label, on, count) {
-    return '<span class="chip' + (on ? ' on' : '') + '" ' + attr + '="' + esc(value) + '">' + esc(label) +
+  // on: true / 'in' = selected, 'out' = excluded (red, with a leading −)
+  function chipHtml(attr, value, label, on, count, title) {
+    var cls = on === 'out' ? ' off' : (on ? ' on' : '');
+    return '<span class="chip' + cls + '" ' + attr + '="' + esc(value) + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + (on === 'out' ? '− ' : '') + esc(label) +
       (count != null ? ' <span class="n">' + count + '</span>' : '') + '</span>';
   }
 
@@ -213,7 +234,7 @@
         var label = m.label || m.name;
         if (g.param === 'cat') html += chipHtml('data-cat', m.name, label, state.cats.indexOf(Number(m.name)) !== -1, m.count);
         else if (g.param === 'media') html += chipHtml('data-media', m.name, label, state.media === m.name, null);
-        else html += chipHtml('data-tag', m.name, label, isSelected(m.name), m.count);
+        else html += chipHtml('data-tag', m.name, label, tagState(m.name), m.count, TAG_CHIP_TITLE);
       });
       html += '</div>';
       if (truncated) html += '<div class="more-link" data-more="' + g.key + '">更多（' + members.length + '）</div>';
@@ -271,6 +292,7 @@
     if (state.fav) html += '<span class="chip" data-clear="fav">♥ 收藏 <span class="x">✕</span></span>';
     state.tags.forEach(function (t) { html += '<span class="chip" data-clear="tag" data-v="' + esc(t) + '">' + esc(t) + ' <span class="x">✕</span></span>'; });
     state.any.forEach(function (t) { html += '<span class="chip" data-clear="tag" data-v="' + esc(t) + '" title="任一">' + esc(t) + ' ∪ <span class="x">✕</span></span>'; });
+    state.not.forEach(function (t) { html += '<span class="chip off" data-clear="not" data-v="' + esc(t) + '" title="排除">− ' + esc(t) + ' <span class="x">✕</span></span>'; });
     el.innerHTML = html;
     Array.prototype.forEach.call(el.querySelectorAll('.chip'), function (chip) {
       chip.addEventListener('click', function () {
@@ -280,6 +302,7 @@
         else if (k === 'media') state.media = '';
         else if (k === 'fav') state.fav = false;
         else if (k === 'tag') { state.tags = state.tags.filter(function (t) { return t !== v; }); state.any = state.any.filter(function (t) { return t !== v; }); }
+        else if (k === 'not') state.not = state.not.filter(function (t) { return t !== v; });
         state.page = 1;
         refresh(true);
       });
@@ -295,6 +318,7 @@
     state.cats.forEach(function (c) { p.append('categories[]', String(c)); });
     state.tags.forEach(function (t) { p.append('tags[]', t); });
     state.any.forEach(function (t) { p.append('tagsAny[]', t); });
+    state.not.forEach(function (t) { p.append('tagsNot[]', t); });
     if (state.media) p.set('media', state.media);
     if (state.fav) p.set('favorite', '1');
     if (state.variants) p.set('variants', 'all');
@@ -646,7 +670,7 @@
     $('btn-settings').addEventListener('click', openSettings);
     $('btn-clear').addEventListener('click', function () {
       state.q = ''; $('q').value = '';
-      state.cats = []; state.tags = []; state.any = []; state.media = ''; state.fav = false;
+      state.cats = []; state.tags = []; state.any = []; state.not = []; state.media = ''; state.fav = false;
       state.page = 1; refresh(true);
     });
     $('e-cancel').addEventListener('click', closeEdit);

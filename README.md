@@ -31,7 +31,12 @@ Open `http://localhost:3000`, add your media folders under Folders, and let the 
 |---|---|
 | `PORT=3150` | Listen on another port (default 3000, falls back to a free candidate) |
 | `ERODECK_NO_TRAY=1` | No system tray icon, no auto-open browser |
-| `ERODECK_NO_MAINTENANCE=1` | Skip the startup cleanup / scan / link-repair batch |
+| `ERODECK_NO_MAINTENANCE=1` | Skip the startup cleanup / scan / link-repair batch (also turns off folder auto-sync) |
+| `ERODECK_AUTOSYNC=1` | Keep folder auto-sync on despite `ERODECK_NO_MAINTENANCE=1` |
+| `ERODECK_DATA_DIR=<dir>` | Keep the library data (`erodeck.db`, `settings.json`, `folders.json`, `axis-styles.json`) in `<dir>` instead of `data/`; thumbnails go to `<dir>/thumbnails`. The original `/legacy` UI is off while set (its build always opens `data/`) |
+| `ERODECK_THUMBNAILS_DIR=<dir>` | Put generated thumbnails somewhere else (`public/thumbnails/` stays readable as a fallback) |
+
+For a test instance that must not touch the real library, copy the data first: `node tools/make-test-data.js <dir> [--media <test folder>]`, then start with `ERODECK_DATA_DIR=<dir>`.
 
 ## Layout
 
@@ -43,6 +48,7 @@ Open `http://localhost:3000`, add your media folders under Folders, and let the 
 | `public/player/remote.html`, `remote-bridge.js`, `remote-library.js` | Phone remote and its player-side bridge |
 | `public/player/queue-builder.js` | Queue-building logic shared by sidebar and player |
 | `launch-player.ps1` | Opens / positions / closes the player window on request from the phone |
+| `tools/make-test-data.js` | Copies the library data for a test instance (`ERODECK_DATA_DIR`) |
 | `.next/` | Compiled library UI inherited from EroDeck (no sources) |
 | `DEVLOG.md` | Development log: decisions, pitfalls, what to read before touching things |
 

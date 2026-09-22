@@ -8,8 +8,23 @@ const SysTray = require('systray2').default
 const { hideConsole, showConsole: showConsoleWin } = require('node-hide-console-window')
 const { WebSocketServer } = require('ws')
 
+// --- Data locations ---
+// ERODECK_DATA_DIR moves the library data (erodeck.db, settings.json,
+// folders.json, axis-styles.json) out of ./data. A test instance points it at
+// a copy (tools/make-test-data.js) so it never touches the real library.
+// Thumbnails follow it into <data dir>/thumbnails unless ERODECK_THUMBNAILS_DIR
+// names another folder; ./public/thumbnails stays readable as a fallback.
+// Both are resolved here, before process.chdir() below.
+const DEFAULT_DATA_DIR = path.join(__dirname, 'data')
+const DATA_DIR = process.env.ERODECK_DATA_DIR ? path.resolve(process.env.ERODECK_DATA_DIR) : DEFAULT_DATA_DIR
+const DATA_DIR_OVERRIDDEN = DATA_DIR.toLowerCase() !== DEFAULT_DATA_DIR.toLowerCase()
+const DEFAULT_THUMBNAILS_DIR = path.join(__dirname, 'public', 'thumbnails')
+const THUMBNAILS_DIR = process.env.ERODECK_THUMBNAILS_DIR ? path.resolve(process.env.ERODECK_THUMBNAILS_DIR)
+  : (DATA_DIR_OVERRIDDEN ? path.join(DATA_DIR, 'thumbnails') : DEFAULT_THUMBNAILS_DIR)
+const THUMBNAILS_FALLBACK_DIR = THUMBNAILS_DIR.toLowerCase() !== DEFAULT_THUMBNAILS_DIR.toLowerCase() ? DEFAULT_THUMBNAILS_DIR : null
+
 // --- Settings ---
-const SETTINGS_PATH = path.join(__dirname, 'data', 'settings.json')
+const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json')
 const DEFAULT_SETTINGS = { autoOpenBrowser: true, showConsole: true, importOrphanScripts: false, groupVariants: true, autoSync: true }
 
 function loadSettings() {
@@ -362,7 +377,7 @@ if (
 }
 
 // --- Multi-folder media config ---
-const FOLDERS_CONFIG_PATH = path.join(__dirname, 'data', 'folders.json')
+const FOLDERS_CONFIG_PATH = path.join(DATA_DIR, 'folders.json')
 const DEFAULT_MEDIA_DIR = 'D:\\Media'
 
 function loadFolderConfig() {
@@ -379,12 +394,12 @@ function saveFolderConfig(folders) {
   fs.writeFileSync(FOLDERS_CONFIG_PATH, JSON.stringify({ folders }, null, 2), 'utf-8')
 }
 
+if (DATA_DIR_OVERRIDDEN) console.log(`> Data folder: ${DATA_DIR} (thumbnails: ${THUMBNAILS_DIR})`)
 let MEDIA_DIRS = loadFolderConfig()
 console.log(`> Loaded ${MEDIA_DIRS.length} media folder(s):`, MEDIA_DIRS)
 
 // --- Thumbnail generation ---
 const FFMPEG_PATH = 'C:\\Program Files\\ffmpeg-7.0.2-essentials_build\\bin\\ffmpeg.exe'
-const THUMBNAILS_DIR = path.join(__dirname, 'public', 'thumbnails')
 
 // Ensure thumbnails directory exists
 if (!fs.existsSync(THUMBNAILS_DIR)) {
@@ -487,7 +502,7 @@ function servePlayerFile(req, res) {
 }
 
 // --- Video detail API ---
-const DB_PATH = path.join(__dirname, 'data', 'erodeck.db')
+const DB_PATH = path.join(DATA_DIR, 'erodeck.db')
 
 // --- Library-wide axis style table (Random multi-axis) ---
 // One entry per multi-axis script set: the four numbers per secondary axis
@@ -495,7 +510,7 @@ const DB_PATH = path.join(__dirname, 'data', 'erodeck.db')
 // synthesises axes for single-axis works from these (public/player/axis-style.js),
 // so it no longer needs "donor" scripts attached at queue-build time.
 const AxisStyle = require('./public/player/axis-style.js')
-const AXIS_STYLES_PATH = path.join(__dirname, 'data', 'axis-styles.json')
+const AXIS_STYLES_PATH = path.join(DATA_DIR, 'axis-styles.json')
 let _axisStyles = null            // { version, entries: { id: { sig, name, author, axes|null } } }
 let _axisStylesBuilding = false
 
@@ -1466,19 +1481,30 @@ function serveThumbnailFile(req, res) {
     return
   }
 
+  // Custom thumbnail folder (test instance): the default one is a read-only
+  // fallback, so thumbnails generated earlier still show but are never deleted.
+  const fallbackPath = THUMBNAILS_FALLBACK_DIR ? path.join(THUMBNAILS_FALLBACK_DIR, relativePath) : null
   fs.readFile(filePath, (err, data) => {
-    if (err) {
-      res.writeHead(404, { 'Content-Type': 'text/plain' })
-      res.end('Not found')
+    if (err && fallbackPath && fallbackPath.startsWith(THUMBNAILS_FALLBACK_DIR)) {
+      fs.readFile(fallbackPath, (err2, data2) => sendThumbnail(res, err2, data2))
       return
     }
-    res.writeHead(200, {
-      'Content-Type': 'image/jpeg',
-      'Content-Length': data.length,
-      'Cache-Control': 'public, max-age=86400',
-    })
-    res.end(data)
+    sendThumbnail(res, err, data)
   })
+}
+
+function sendThumbnail(res, err, data) {
+  if (err) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' })
+    res.end('Not found')
+    return
+  }
+  res.writeHead(200, {
+    'Content-Type': 'image/jpeg',
+    'Content-Length': data.length,
+    'Cache-Control': 'public, max-age=86400',
+  })
+  res.end(data)
 }
 
 // --- Thumbnail generation with ffmpeg ---
@@ -3208,6 +3234,14 @@ function forwardWithInjection(req, res, listener) {
   listener(req, res)
 }
 
+// The original Next.js UI (/legacy and its API routes) opens ./data/erodeck.db
+// itself — the path is hard-coded in the compiled build. With ERODECK_DATA_DIR
+// it would still read and write the real library, so it is switched off.
+function refuseLegacyWithDataDir(res) {
+  res.writeHead(404, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ error: 'Not available with ERODECK_DATA_DIR: the original UI always uses ./data' }))
+}
+
 // Monkey-patch http.createServer to inject middleware
 // This is necessary because Next.js standalone mode creates its own HTTP server internally
 const origCreateServer = http.createServer.bind(http)
@@ -3227,6 +3261,8 @@ http.createServer = function(listener) {
     }
     if (pathname === '/' || pathname === '/library' || pathname.startsWith('/library/')) {
       serveLibraryFile(req, res)
+    } else if (DATA_DIR_OVERRIDDEN && pathname === '/legacy') {
+      refuseLegacyWithDataDir(res)
     } else if (pathname === '/legacy' && listener) {
       // the original Next.js library page, with the Tools sidebar injected
       req.url = '/' + (req.url.indexOf('?') !== -1 ? req.url.slice(req.url.indexOf('?')) : '')
@@ -3317,6 +3353,8 @@ http.createServer = function(listener) {
     } else if (pathname.match(/^\/api\/videos\/([^/]+)\/detail$/)) {
       const videoId = decodeURIComponent(pathname.match(/^\/api\/videos\/([^/]+)\/detail$/)[1])
       serveVideoDetail(req, res, videoId)
+    } else if (DATA_DIR_OVERRIDDEN && pathname.startsWith('/api/')) {
+      refuseLegacyWithDataDir(res) // the original UI's own API routes (/api/stats, /api/import…)
     } else if (listener) {
       if (shouldInjectScript(pathname)) {
         forwardWithInjection(req, res, listener)

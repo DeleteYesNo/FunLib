@@ -10,7 +10,7 @@ const { WebSocketServer } = require('ws')
 
 // --- Settings ---
 const SETTINGS_PATH = path.join(__dirname, 'data', 'settings.json')
-const DEFAULT_SETTINGS = { autoOpenBrowser: true, showConsole: true, importOrphanScripts: false, groupVariants: true }
+const DEFAULT_SETTINGS = { autoOpenBrowser: true, showConsole: true, importOrphanScripts: false, groupVariants: true, autoSync: true }
 
 function loadSettings() {
   try {
@@ -2041,6 +2041,7 @@ function serveFolderAdd(req, res) {
       MEDIA_DIRS.push(normalized)
       saveFolderConfig(MEDIA_DIRS)
       console.log(`> Added media folder: ${normalized}`)
+      refreshLibraryWatchers({ syncNew: true }) // auto-sync scans it shortly
       res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
       res.end(JSON.stringify({ folders: MEDIA_DIRS }))
     } catch (e) {
@@ -2070,6 +2071,7 @@ function serveFolderRemove(req, res) {
       MEDIA_DIRS.splice(idx, 1)
       saveFolderConfig(MEDIA_DIRS)
       console.log(`> Removed media folder: ${folderPath}`)
+      refreshLibraryWatchers()
       res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
       res.end(JSON.stringify({ folders: MEDIA_DIRS }))
     } catch (e) {
@@ -2745,14 +2747,25 @@ async function scanFolders(specificFolder) {
   return { status: 'done', ...results }
 }
 
+// Media root index a /media/ URL points into (old "/media/<path>" = root 0)
+function mediaUrlFolderIdx(url) {
+  if (typeof url !== 'string' || !url.startsWith('/media/')) return -1
+  const m = url.match(/^\/media\/(\d+)\//)
+  return m ? parseInt(m[1], 10) : 0
+}
+
 // --- Cleanup: remove DB entries whose video files no longer exist on disk ---
 // Async version: yields event loop between batches so server stays responsive
-async function cleanupMissingVideos() {
-  console.log('> Starting cleanup of missing videos...')
+// onlyFolder: check just the rows of that media root (auto-sync).
+async function cleanupMissingVideos(onlyFolder) {
+  console.log('> Starting cleanup of missing videos...' + (onlyFolder ? ' (' + onlyFolder + ')' : ''))
   try {
     const db = openDb()
     const rows = db.prepare('SELECT id, threadURL, videoLinks, funscriptLinks, thumbnailUrl FROM videos').all()
     const toDelete = []
+    const onlyIdx = onlyFolder ? MEDIA_DIRS.indexOf(onlyFolder) : -1
+    // An unmounted drive is not a deleted library: leave its rows alone.
+    const rootPresent = MEDIA_DIRS.map(d => fs.existsSync(d))
 
     const BATCH_SIZE = 50
     for (let bi = 0; bi < rows.length; bi += BATCH_SIZE) {
@@ -2761,6 +2774,13 @@ async function cleanupMissingVideos() {
         try {
           const links = JSON.parse(row.videoLinks || '{}')
           const urls = Object.values(links).filter(u => typeof u === 'string')
+          let rowIdx = mediaUrlFolderIdx(urls[0])
+          if (rowIdx < 0) {
+            const fl = JSON.parse(row.funscriptLinks || '{}')
+            rowIdx = mediaUrlFolderIdx(Object.values(fl).find(u => typeof u === 'string'))
+          }
+          if (rowIdx >= 0 && rowIdx < MEDIA_DIRS.length && !rootPresent[rowIdx]) continue
+          if (onlyIdx >= 0 && rowIdx !== onlyIdx) continue
 
           // Script-only entry: no video URLs, check funscript files instead
           if (urls.length === 0) {
@@ -2873,6 +2893,7 @@ function serveFolderScan(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
       res.end(JSON.stringify(result))
+      notifyLibraryChanged('scan', { imported: result.imported, removed: result.removed, recycled: result.recycled, linked: result.linked, metadata: result.metadata })
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: e.message }))
@@ -2880,6 +2901,240 @@ function serveFolderScan(req, res) {
       releaseMaintenanceLock()
     }
   })
+}
+
+// --- Library auto-sync: watch the media roots, rescan when works arrive ---
+// One recursive fs.watch per root. On Windows that is a single
+// ReadDirectoryChangesW handle: the kernel records changes and nothing runs
+// while the library is quiet (reading a file for playback raises no event).
+// A burst of events (FunPairDL merging a download and organizing the work
+// folder, an Explorer copy) is folded into one pass over the root(s) that
+// changed, once nothing relevant has happened for AUTO_SYNC_QUIET_MS and no
+// touched media file is still being written.
+const AUTO_SYNC_QUIET_MS = 8000
+const AUTO_SYNC_MAX_DEFER_MS = 3 * 60 * 1000   // steady downloads still get a pass this often
+const AUTO_SYNC_REARM_MS = 60000               // retry a root whose watch failed (drive gone)
+const AUTO_SYNC_MAX_TRACKED = 500              // touched paths kept per root for the still-writing check
+const AUTO_SYNC_THUMBS_WAIT_MS = 60000         // hold the "library changed" push this long for new thumbnails
+// Download / atomic-write leftovers: "X.mp4.part3", "funlib.json.tmp-1234", …
+const AUTO_SYNC_TEMP_RE = /\.(part\d*|partial|tmp(-\d+)?|temp|crdownload|download|aria2|!qb)$/i
+
+const autoSync = {
+  watchers: new Map(),   // root -> FSWatcher
+  dirty: new Map(),      // root -> Set of touched paths relative to it ('' = unknown)
+  firstDirtyAt: 0,
+  timer: null,
+  rearmTimer: null,
+  running: false,
+  version: 0,            // bumped whenever a sync or scan changed the library
+  last: null,            // summary of the last pass
+}
+
+function autoSyncEnabled() { return loadSettings().autoSync !== false }
+
+// Tell every open page (library tabs, phones, players) that the library
+// changed; they refresh their lists. Returns false when nothing changed.
+function notifyLibraryChanged(reason, sum) {
+  const n = k => Number(sum && sum[k]) || 0
+  if (n('imported') + n('removed') + n('recycled') + n('linked') + n('metadata') === 0) return false
+  autoSync.version++
+  if (!remoteWss) return true
+  const msg = { type: 'library', reason, version: autoSync.version, imported: n('imported'), removed: n('removed') }
+  for (const ws of remoteWss.clients) sendRemoteMessage(ws, msg)
+  return true
+}
+
+function onLibraryFsEvent(root, eventType, filename) {
+  if (filename == null) { markLibraryDirty(root, ''); return } // event buffer overflowed
+  const rel = String(filename)
+  const parts = rel.split(/[\\/]/)
+  for (const seg of parts) {
+    // _trash/ is FunLib's own; dot folders are temp space (FunPairDL's .parts/)
+    if (seg.charAt(0) === '.' || seg.toLowerCase() === TRASH_DIR_NAME) return
+  }
+  const base = parts[parts.length - 1]
+  if (AUTO_SYNC_TEMP_RE.test(base)) return
+  const ext = path.extname(base).toLowerCase()
+  const media = VIDEO_EXTS.has(ext) || ext === '.funscript'
+  const sidecar = base.toLowerCase() === SIDECAR_NAME
+  if (eventType === 'change') {
+    // Contents or timestamps. A sidecar edit matters on its own; a media file
+    // being written is only tracked for the still-writing check (the 'rename'
+    // that created it already scheduled the pass).
+    if (sidecar) markLibraryDirty(root, rel)
+    else if (media) {
+      const set = autoSync.dirty.get(root)
+      if (set && set.size < AUTO_SYNC_MAX_TRACKED) set.add(rel)
+    }
+    return
+  }
+  // 'rename' = created, deleted or renamed
+  if (media || sidecar) { markLibraryDirty(root, rel); return }
+  // Any other name: a folder (a whole work moved in, renamed or removed)
+  // matters, an unrelated file (.jpg, .txt) does not. A name that is gone may
+  // have been a folder, so it counts.
+  fs.promises.stat(path.join(root, rel)).then(
+    st => { if (st.isDirectory()) markLibraryDirty(root, rel) },
+    () => markLibraryDirty(root, rel))
+}
+
+function markLibraryDirty(root, rel) {
+  if (autoSync.dirty.size === 0) autoSync.firstDirtyAt = Date.now()
+  let set = autoSync.dirty.get(root)
+  if (!set) { set = new Set(); autoSync.dirty.set(root, set) }
+  // Past the cap the pass treats the whole root as touched ('')
+  set.add(set.size < AUTO_SYNC_MAX_TRACKED ? rel : '')
+  const overdue = Date.now() - autoSync.firstDirtyAt >= AUTO_SYNC_MAX_DEFER_MS
+  if (overdue && autoSync.timer) return // already due; don't push it back again
+  setAutoSyncTimer(overdue ? 1000 : AUTO_SYNC_QUIET_MS)
+}
+
+function setAutoSyncTimer(ms) {
+  if (autoSync.timer) clearTimeout(autoSync.timer)
+  autoSync.timer = setTimeout(() => {
+    autoSync.timer = null
+    runAutoSync().catch(e => { autoSync.running = false; console.error('> Auto-sync error:', e.message) })
+  }, ms)
+}
+
+// The first thumbnail batch after an import. One that is already running
+// listed its rows before the import, so go again once it is done.
+function generateThumbnailsSoon() {
+  return generateAllThumbnails().then(r => {
+    if (r && r.status === 'already_running') setTimeout(generateThumbnailsSoon, 30000)
+    return r
+  })
+}
+
+async function runAutoSync() {
+  if (autoSync.dirty.size === 0) return
+  const now = Date.now()
+  if (now - autoSync.firstDirtyAt < AUTO_SYNC_MAX_DEFER_MS) {
+    // A touched file still being written (download merge, copy in progress)?
+    for (const [root, rels] of autoSync.dirty) {
+      for (const rel of rels) {
+        if (!rel) continue
+        let st
+        try { st = await fs.promises.stat(path.join(root, rel)) } catch (e) { continue }
+        const age = now - st.mtimeMs
+        if (st.isFile() && age >= 0 && age < AUTO_SYNC_QUIET_MS) { setAutoSyncTimer(AUTO_SYNC_QUIET_MS); return }
+      }
+    }
+  }
+  // A manual scan or the startup pass holds the lock: come back shortly.
+  if (!acquireMaintenanceLock(null)) { setAutoSyncTimer(5000); return }
+  const roots = MEDIA_DIRS.filter(r => autoSync.dirty.has(r) && fs.existsSync(r))
+  // What set it off (for the log): a few touched paths
+  const trigger = []
+  for (const [root, rels] of autoSync.dirty) {
+    for (const rel of rels) {
+      if (trigger.length < 3) trigger.push(rel ? path.join(root, rel) : root)
+      // Sidecars at / under a touched path are re-read; '' = the whole root.
+      // A touched file also drops its folder's entry (a sidecar written in
+      // place raises only a 'change' on itself, which lands here too).
+      dropSidecarCache(rel ? path.join(root, rel) : root)
+      if (rel) dropSidecarCache(path.join(root, path.dirname(rel), SIDECAR_NAME))
+    }
+  }
+  autoSync.dirty.clear()
+  autoSync.running = true
+  const t0 = Date.now()
+  const steps = { cleanup: 0, scan: 0, links: 0, metadata: 0 }
+  const timed = async (step, fn) => { const t = Date.now(); try { return await fn() } finally { steps[step] += Date.now() - t } }
+  const sum = { imported: 0, removed: 0, variants: 0, recycled: 0, linked: 0, metadata: 0 }
+  try {
+    for (const root of roots) {
+      const c = await timed('cleanup', () => cleanupMissingVideos(root))
+      sum.removed += c.removed || 0
+      const r = await timed('scan', () => scanFolders(root))
+      sum.imported += r.imported || 0
+      sum.variants += r.variants || 0
+      sum.recycled += r.recycled || 0
+    }
+    if (roots.length) {
+      sum.linked = (await timed('links', () => updateMissingFunscriptLinks(roots))).updated || 0
+      sum.metadata = (await timed('metadata', () => applyLibraryMetadata({ reuseSidecars: true }))).updated || 0
+    }
+  } finally {
+    releaseMaintenanceLock()
+    autoSync.running = false
+  }
+  autoSync.last = { at: new Date().toISOString(), ms: Date.now() - t0, steps, trigger, roots, ...sum }
+  console.log(`> Auto-sync [${roots.join(', ')}]: ${sum.imported} imported, ${sum.removed} removed` +
+    (sum.recycled ? `, ${sum.recycled} recycled` : '') + (sum.linked ? `, ${sum.linked} relinked` : '') +
+    (sum.metadata ? `, ${sum.metadata} metadata` : '') + ` in ${autoSync.last.ms} ms ` +
+    `(cleanup ${steps.cleanup}, scan ${steps.scan}, links ${steps.links}, metadata ${steps.metadata}); ` +
+    `trigger: ${trigger.join(' | ')}`)
+  // New cards should arrive with their thumbnails, but never wait forever.
+  if (sum.imported > 0) {
+    let capTimer
+    await Promise.race([
+      generateThumbnailsSoon().catch(() => {}),
+      new Promise(resolve => { capTimer = setTimeout(resolve, AUTO_SYNC_THUMBS_WAIT_MS) }),
+    ])
+    clearTimeout(capTimer)
+  }
+  notifyLibraryChanged('auto', sum)
+}
+
+function startLibraryWatch(root) {
+  if (!fs.existsSync(root)) return false
+  try {
+    const w = fs.watch(root, { recursive: true, persistent: false }, (ev, fn) => onLibraryFsEvent(root, ev, fn))
+    w.on('error', e => {
+      console.warn(`> Auto-sync: lost the watch on ${root} (${e.code || e.message}); retrying every ${AUTO_SYNC_REARM_MS / 1000}s`)
+      try { w.close() } catch (x) {}
+      if (autoSync.watchers.get(root) === w) autoSync.watchers.delete(root)
+      scheduleWatchRearm()
+    })
+    autoSync.watchers.set(root, w)
+    return true
+  } catch (e) {
+    console.warn(`> Auto-sync: cannot watch ${root}: ${e.message}`)
+    return false
+  }
+}
+
+function scheduleWatchRearm() {
+  if (autoSync.rearmTimer) return
+  autoSync.rearmTimer = setTimeout(() => {
+    autoSync.rearmTimer = null
+    refreshLibraryWatchers({ syncNew: true })
+  }, AUTO_SYNC_REARM_MS)
+}
+
+// Match the watchers to the setting and the folder list. syncNew: a root
+// that starts being watched now (folder just added, auto-sync switched on,
+// drive back) may have changed unobserved, so give it a pass.
+function refreshLibraryWatchers(opts) {
+  const want = autoSyncEnabled() ? MEDIA_DIRS.slice() : []
+  for (const [root, w] of autoSync.watchers) {
+    if (want.includes(root)) continue
+    try { w.close() } catch (e) {}
+    autoSync.watchers.delete(root)
+    autoSync.dirty.delete(root)
+  }
+  let missing = false
+  for (const root of want) {
+    if (autoSync.watchers.has(root)) continue
+    if (!startLibraryWatch(root)) { missing = true; continue }
+    console.log(`> Auto-sync: watching ${root}`)
+    if (opts && opts.syncNew) markLibraryDirty(root, '')
+  }
+  if (missing) scheduleWatchRearm()
+}
+
+function serveLibrarySync(req, res) {
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' })
+  res.end(JSON.stringify({
+    enabled: autoSyncEnabled(),
+    watching: Array.from(autoSync.watchers.keys()),
+    folders: MEDIA_DIRS,
+    pending: autoSync.dirty.size > 0,
+    running: autoSync.running,
+    version: autoSync.version,
+    last: autoSync.last,
+  }))
 }
 
 // --- HTML response injection (inject.js into Next.js pages) ---
@@ -2992,6 +3247,8 @@ http.createServer = function(listener) {
       serveLibraryFavorites(req, res)
     } else if (pathname === '/api/library/facets' && req.method === 'GET') {
       serveLibraryFacets(req, res)
+    } else if (pathname === '/api/library/sync' && req.method === 'GET') {
+      serveLibrarySync(req, res)
     } else if (pathname === '/api/videos/unmatched') {
       serveUnmatchedVideos(req, res)
     } else if (pathname === '/api/videos/fuzzy-matches') {
@@ -3011,6 +3268,7 @@ http.createServer = function(listener) {
           const current = loadSettings()
           const merged = { ...current, ...incoming }
           saveSettings(merged)
+          if (Object.prototype.hasOwnProperty.call(incoming, 'autoSync')) refreshLibraryWatchers({ syncNew: true })
           res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
           res.end(JSON.stringify(merged))
         } catch (e) {
@@ -3184,7 +3442,8 @@ async function fixVideoNames() {
 }
 
 // --- Update funscript links for existing videos (missing or incomplete) ---
-async function updateMissingFunscriptLinks() {
+// onlyFolders: walk just these media roots; rows elsewhere are left as they are.
+async function updateMissingFunscriptLinks(onlyFolders) {
   try {
     const db = openDb()
     // Check ALL videos with local media paths — some may have partial axis links
@@ -3195,6 +3454,7 @@ async function updateMissingFunscriptLinks() {
     const folderScriptMaps = {}
     for (let fi = 0; fi < MEDIA_DIRS.length; fi++) {
       const folder = MEDIA_DIRS[fi]
+      if (onlyFolders && !onlyFolders.includes(folder)) continue
       if (!fs.existsSync(folder)) continue
       const allFiles = await collectAllFilesAsync(folder)
       const sMap = {}
@@ -3298,22 +3558,48 @@ const AUTO_TAG_VARIANT_PREFIX = 'variant:'
 const SIDECAR_NAME = 'funlib.json'
 const SIDECAR_MAX_VERSION = 2 // v2: variants[] / posted_by / variants[].author
 
+// Parsed sidecars kept between auto-sync passes: lowercased file path ->
+// data (null = no usable file). Opening ~5,000 small files costs seconds on
+// Windows, and the folder watcher says which ones changed, so an auto-sync
+// pass drops only the touched entries (dropSidecarCache) and reuses the rest.
+// Full passes (startup, manual scan, restore) start from an empty cache.
+const sidecarFileCache = new Map()
+
+function dropSidecarCache(absPrefix) {
+  const pre = absPrefix.toLowerCase()
+  const preDir = pre.endsWith(path.sep) ? pre : pre + path.sep
+  for (const k of sidecarFileCache.keys()) {
+    if (k === pre || k.startsWith(preDir)) sidecarFileCache.delete(k)
+  }
+}
+
+function readSidecarFile(p) {
+  const key = p.toLowerCase()
+  if (sidecarFileCache.has(key)) return sidecarFileCache.get(key)
+  let data = null
+  try {
+    if (fs.existsSync(p)) {
+      const d = JSON.parse(fs.readFileSync(p, 'utf8'))
+      if (d && typeof d === 'object') {
+        if (d.version && d.version > SIDECAR_MAX_VERSION) console.log(`> Sidecar ${p}: version ${d.version} is newer than v${SIDECAR_MAX_VERSION}, read as v${SIDECAR_MAX_VERSION}`)
+        data = d
+      }
+    }
+  } catch (e) {
+    console.warn(`> Sidecar ${p}: ${e.message}`)
+  }
+  sidecarFileCache.set(key, data)
+  return data
+}
+
 function readSidecar(dir) {
   // The work folder's funlib.json, or the parent's when `dir` is an .alt*
   // subfolder that has none of its own.
   const candidates = [path.join(dir, SIDECAR_NAME)]
   if (/\.alt\d*$/i.test(path.basename(dir))) candidates.push(path.join(path.dirname(dir), SIDECAR_NAME))
   for (const p of candidates) {
-    try {
-      if (!fs.existsSync(p)) continue
-      const data = JSON.parse(fs.readFileSync(p, 'utf8'))
-      if (data && typeof data === 'object') {
-        if (data.version && data.version > SIDECAR_MAX_VERSION) console.log(`> Sidecar ${p}: version ${data.version} is newer than v${SIDECAR_MAX_VERSION}, read as v${SIDECAR_MAX_VERSION}`)
-        return data
-      }
-    } catch (e) {
-      console.warn(`> Sidecar ${p}: ${e.message}`)
-    }
+    const data = readSidecarFile(p)
+    if (data) return data
   }
   return null
 }
@@ -3528,7 +3814,10 @@ function computeRowMetadata(row, sidecar, group) {
   return Object.keys(changed).length ? changed : null
 }
 
-async function applyLibraryMetadata() {
+// opts.reuseSidecars: keep sidecarFileCache (auto-sync already dropped the
+// entries the watcher saw change); otherwise every sidecar is read afresh.
+async function applyLibraryMetadata(opts) {
+  if (!(opts && opts.reuseSidecars)) sidecarFileCache.clear()
   try {
     const db = openDb()
     const rows = db.prepare("SELECT id, threadURL, threadID, threadName, threadTags, threadPostDate, threadCategory, threadOPName, videoLinks, funscriptLinks, axisCount, sourceURL, workKey, variantLabel, isPrimary, inheritAxes, postedBy, postedByURL, variantAuthor FROM videos WHERE threadURL LIKE 'local://%'").all()
@@ -3811,7 +4100,7 @@ function serveTrashVideo(req, res, videoId) {
       // sidecar facts for FunPairDL
       let sidecar = null
       const loc = rowMediaDir(row)
-      if (loc) sidecar = readSidecar(loc.dir) // may already be moved; fine (null)
+      if (loc) sidecar = readSidecar(loc.dir) // file may already be moved: the cached copy (or null) is fine
       const entry = {
         id: nanoid(12), ts: new Date().toISOString(), action: 'trash', scope,
         folderIdx: plan.folderIdx, stamp,
@@ -3912,7 +4201,12 @@ function serveTrashRestore(req, res) {
       // bring the rows back
       setTimeout(async () => {
         if (!acquireMaintenanceLock(null)) return
-        try { await scanFolders(entry.root); await updateMissingFunscriptLinks(); await applyLibraryMetadata() } finally { releaseMaintenanceLock() }
+        try {
+          const r = await scanFolders(entry.root)
+          await updateMissingFunscriptLinks()
+          await applyLibraryMetadata()
+          notifyLibraryChanged('restore', { imported: r.imported, recycled: r.recycled })
+        } finally { releaseMaintenanceLock() }
       }, 100)
     } catch (e) {
       console.error('> Trash restore error:', e.message)
@@ -4014,6 +4308,13 @@ function handleServerReady() {
     console.log('> ERODECK_NO_MAINTENANCE=1: startup maintenance skipped')
   } else {
     scheduleStartupMaintenance()
+  }
+  // Folder watcher: off for test instances unless asked for (it mutates the DB
+  // the same way a scan does). ERODECK_AUTOSYNC=1 turns it on for them.
+  if (process.env.ERODECK_NO_MAINTENANCE === '1' && process.env.ERODECK_AUTOSYNC !== '1') {
+    console.log('> ERODECK_NO_MAINTENANCE=1: library auto-sync off (ERODECK_AUTOSYNC=1 to test it)')
+  } else {
+    refreshLibraryWatchers()
   }
 }
 
@@ -4121,7 +4422,10 @@ function scheduleStartupMaintenance() {
           await backfillAxisCounts()
 
           // 6. funlib.json sidecars + derived author / auto tags
-          await applyLibraryMetadata()
+          const metaResult = await applyLibraryMetadata()
+
+          // Pages opened before the restart (they reconnect) see the result
+          notifyLibraryChanged('startup', { imported: result.imported, removed: cleanupResult.removed, recycled: result.recycled, metadata: metaResult.updated })
         } finally {
           releaseMaintenanceLock()
         }

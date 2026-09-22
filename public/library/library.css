@@ -87,6 +87,10 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .active-filters .chip { background: var(--accent); color: #fff; }
 .active-filters .chip:hover { background: #dc2626; border-color: #dc2626; }
 .active-filters .chip .x { opacity: .8; margin-left: 2px; }
+/* "library changed on disk" bar (auto-sync push) */
+.lib-update { display: block; width: 100%; margin: 8px 0 0; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--accent); background: rgba(99,102,241,.14); color: var(--text); text-align: left; cursor: pointer; transition: background .12s, border-color .12s; }
+.lib-update:hover { background: rgba(99,102,241,.28); border-color: var(--accent2); color: #fff; }
+.lib-update:active { transform: translateY(1px); }
 
 /* ── pager ── */
 .pager { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 12px 0; flex-wrap: wrap; }

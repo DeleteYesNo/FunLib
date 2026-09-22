@@ -1342,8 +1342,12 @@
       + '<label id="erodeck-orphan-label" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:pointer;font-size:13px;color:#e0e0e0;user-select:none">'
       + '<input type="checkbox" id="erodeck-orphan-toggle" style="accent-color:#8b5cf6;width:16px;height:16px">'
       + '<span>Import orphan scripts <span style="font-size:11px;color:#888">(funscripts without matching video)</span></span></label>'
+      + '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:pointer;font-size:13px;color:#e0e0e0;user-select:none">'
+      + '<input type="checkbox" id="erodeck-autosync-toggle" style="accent-color:#8b5cf6;width:16px;height:16px">'
+      + '<span>Auto-sync <span style="font-size:11px;color:#888">(scan by itself when works are added or removed)</span></span></label>'
       + '<button id="erodeck-scan-all" style="width:100%;padding:10px 0;border-radius:6px;border:1px solid #2a2a2a;background:#1e1e1e;color:#e0e0e0;cursor:pointer;font-size:13px;font-weight:500">Scan All Folders</button>'
-      + '<div id="erodeck-scan-status" style="font-size:11px;color:#888;margin-top:8px;text-align:center">Status: Idle</div></div>';
+      + '<div id="erodeck-scan-status" style="font-size:11px;color:#888;margin-top:8px;text-align:center">Status: Idle</div>'
+      + '<div id="erodeck-autosync-status" style="font-size:11px;color:#888;margin-top:4px;text-align:center"></div></div>';
     panel.querySelector('#erodeck-settings-close').addEventListener('click', toggleSettingsPanel);
     panel.querySelector('#erodeck-folder-add').addEventListener('click', function() { var v = document.getElementById('erodeck-folder-input').value.trim(); if (v) addFolder(v); });
     panel.querySelector('#erodeck-folder-input').addEventListener('keydown', function(e) { if (e.key === 'Enter') { var v = e.target.value.trim(); if (v) addFolder(v); } });
@@ -1360,8 +1364,37 @@
         .then(function() { showToast(checked ? 'Orphan script import enabled' : 'Orphan script import disabled'); })
         .catch(function() { showToast('Failed to save setting'); });
     });
+    panel.querySelector('#erodeck-autosync-toggle').addEventListener('change', function() {
+      var checked = this.checked;
+      fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoSync: checked }) })
+        .then(function() { showToast(checked ? 'Auto-sync on' : 'Auto-sync off'); loadAutoSyncStatus(); })
+        .catch(function() { showToast('Failed to save setting'); });
+    });
+    loadAutoSyncStatus();
 
     loadFolders();
+  }
+
+  // Folder watcher state (server.js auto-sync): toggle + one status line
+  function loadAutoSyncStatus() {
+    if (!document.getElementById('erodeck-autosync-status')) return;
+    fetch('/api/library/sync', { cache: 'no-store' }).then(function(r) { return r.json(); }).then(function(s) {
+      var cb = document.getElementById('erodeck-autosync-toggle');
+      if (cb) cb.checked = !!s.enabled;
+      var el = document.getElementById('erodeck-autosync-status');
+      if (!el) return;
+      if (!s.enabled) { el.textContent = 'Auto-sync off — use Scan after adding works'; return; }
+      var n = (s.watching || []).length, total = (s.folders || []).length;
+      var text = 'Watching ' + n + ' of ' + total + ' folder' + (total === 1 ? '' : 's');
+      if (s.running) text += ' · syncing…';
+      else if (s.pending) text += ' · change seen, syncing soon';
+      else if (s.last) {
+        var t = new Date(s.last.at);
+        text += ' · last sync ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0')
+          + (s.last.imported ? ' (+' + s.last.imported + ')' : '') + (s.last.removed ? ' (−' + s.last.removed + ')' : '');
+      }
+      el.textContent = text;
+    }).catch(function() {});
   }
 
   function loadFolders() {
@@ -2475,6 +2508,8 @@
     initDeviceCheck();
     initSidebar();
     loadVideoData();
+    // library.js fires this after the server's folder watcher changed the library
+    window.addEventListener('funlib-library-changed', function() { loadVideoData(); loadAutoSyncStatus(); });
     startCardObserver();
     startRevealMenuObserver();
   }

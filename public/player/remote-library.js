@@ -526,8 +526,38 @@ function refreshFavorites(force) {
     .then(function() { favSyncBusy = false; });
 }
 document.addEventListener('visibilitychange', function() {
-  if (!document.hidden && currentView() === 'library') refreshFavorites(false);
+  if (!document.hidden && currentView() === 'library') {
+    if (libraryStale) reloadStaleLibrary(); else refreshFavorites(false);
+  }
 });
+
+// The server's folder watcher (or a scan) changed the library: `library`
+// frame from remote.html. Reload when it can't pull the list out from under
+// a finger: right away if the Library tab shows its top, otherwise once the
+// list is scrolled back to the top, the tab is reopened or the page is shown.
+const LIB_TOP_PX = 120;
+let libraryStale = false;
+function reloadStaleLibrary() {
+  if (!libraryStale || !loadedOnce) return;
+  libraryStale = false;
+  ensureFacets(true);
+  loadPage(true);
+}
+function libraryAtTop() {
+  return !document.hidden && currentView() === 'library' && !sheetIsOpen() && (window.pageYOffset || 0) < LIB_TOP_PX;
+}
+window.onRemoteLibraryChanged = function(msg) {
+  if (!loadedOnce) return; // the first open loads a fresh list anyway
+  libraryStale = true;
+  if (libraryAtTop()) { reloadStaleLibrary(); return; }
+  const n = Number(msg && msg.imported) || 0;
+  if (!document.hidden && currentView() === 'library') {
+    showToast(n > 0 ? 'Library updated: ' + n + ' new (scroll to top)' : 'Library updated (scroll to top)');
+  }
+};
+window.addEventListener('scroll', function() {
+  if (libraryStale && libraryAtTop()) reloadStaleLibrary();
+}, { passive: true });
 function currentPlayingId(state) {
   const idx = state.currentQueueIndex;
   const list = state.queueItems;
@@ -1183,6 +1213,7 @@ window.onRemoteState = function(state) {
 };
 window.onRemoteViewChange = function(name) {
   if (name !== 'library') return;
+  if (libraryStale) { reloadStaleLibrary(); return; }
   ensureFacets(false);
   refreshFavorites(false);
   if (!loadedOnce && !loading) loadPage(true);

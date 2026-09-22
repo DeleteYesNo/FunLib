@@ -1930,6 +1930,12 @@ function connectSocket() {
       applyIncomingState(msg.state || {});
       return;
     }
+
+    // Server-wide: the library changed on disk (folder watcher / a scan)
+    if (msg.type === 'library') {
+      if (typeof window.onRemoteLibraryChanged === 'function') window.onRemoteLibraryChanged(msg);
+      return;
+    }
   });
 
   socket.addEventListener('close', function() {

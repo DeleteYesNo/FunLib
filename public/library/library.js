@@ -5,6 +5,7 @@
  *   GET/POST /api/settings      groupVariants
  *   POST /api/videos/:id/favorite, /reveal
  *   PATCH /api/videos/:id       edit dialog
+ *   WS   /ws/remote             listen only: {type:'library'} after an auto-sync / scan
  * inject.js (loaded by index.html) adds the Tools sidebar, queue/trash buttons
  * and heatmap strips to the cards; the markup here keeps the hooks it expects
  * (.sidebar-scrollbar.w-64 > .p-4 > h2 "Tools", .grid.grid-cols*.gap-6,
@@ -652,6 +653,49 @@
     toast._timer = setTimeout(function () { t.hidden = true; }, 2200);
   }
 
+  // ── live updates: server.js pushes {type:'library'} over the remote
+  // WebSocket after its folder watcher (or a manual scan) changed the library.
+  // A visible page offers a refresh bar instead of reshuffling the cards under
+  // the pointer; a hidden one refreshes by itself when it is shown again. ──
+  var libUpdate = { added: 0, removed: 0, stale: false, retryMs: 2000 };
+  function connectLibraryEvents() {
+    var ws;
+    try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/remote'); }
+    catch (e) { return; }
+    ws.onopen = function () { libUpdate.retryMs = 2000; };
+    ws.onmessage = function (ev) {
+      var msg = null;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg && msg.type === 'library') onLibraryChanged(msg);
+    };
+    ws.onclose = function () {
+      setTimeout(connectLibraryEvents, libUpdate.retryMs);
+      libUpdate.retryMs = Math.min(60000, libUpdate.retryMs * 2);
+    };
+  }
+  function libUpdateText() {
+    var parts = [];
+    if (libUpdate.added) parts.push('新增 ' + libUpdate.added + ' 部');
+    if (libUpdate.removed) parts.push('移除 ' + libUpdate.removed + ' 部');
+    return '媒體庫已更新' + (parts.length ? '（' + parts.join('、') + '）' : '');
+  }
+  function onLibraryChanged(msg) {
+    libUpdate.added += msg.imported || 0;
+    libUpdate.removed += msg.removed || 0;
+    libUpdate.stale = true;
+    if (document.hidden) return;
+    $('lib-update').textContent = libUpdateText() + ' · 點此重新整理';
+    $('lib-update').hidden = false;
+  }
+  function applyLibraryUpdate(announce) {
+    if (announce) toast(libUpdateText());
+    libUpdate.added = 0; libUpdate.removed = 0; libUpdate.stale = false;
+    $('lib-update').hidden = true;
+    // inject.js keeps its own id → video map for queues and card hooks
+    try { window.dispatchEvent(new Event('funlib-library-changed')); } catch (e) {}
+    loadFacets().then(function () { renderActiveFilters(); loadVideos(); });
+  }
+
   // ── init ──
   function init() {
     readState();
@@ -688,6 +732,11 @@
       if (!$('settings-modal').hidden) closeSettings();
     });
     window.addEventListener('popstate', function () { readState(); $('q').value = state.q; refresh(false); });
+    $('lib-update').addEventListener('click', function () { applyLibraryUpdate(false); });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && libUpdate.stale) applyLibraryUpdate(true);
+    });
+    connectLibraryEvents();
 
     loadFacets().then(function () { renderActiveFilters(); $('btn-fav').classList.toggle('on', state.fav); loadVideos(); });
   }

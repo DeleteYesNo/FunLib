@@ -894,6 +894,15 @@ function pushTagFilters(whereParts, params, tags, tagsAny, tagsNot) {
     params.push('%"' + tag + '"%')
   }
 }
+// titleNot[]: leave out rows whose title contains any of these words (LIKE is
+// case-insensitive for ASCII). Covers works the tags never caught, e.g. a
+// "… PMV" title with no pmv tag.
+function pushTitleFilters(whereParts, params, titleNot) {
+  for (const kw of titleNot) {
+    whereParts.push("(threadName IS NULL OR threadName NOT LIKE ? ESCAPE '\\')")
+    params.push('%' + kw.replace(/[\\%_]/g, c => '\\' + c) + '%')
+  }
+}
 
 // Columns the phone grid needs. `SELECT *` would also ship threadURL/OP/avatar
 // text for up to ~6k rows when the remote asks for limit=0.
@@ -932,6 +941,7 @@ function serveVideosQuery(req, res) {
     const tags = tagParams(q, 'tags[]')
     const tagsAny = tagParams(q, 'tagsAny[]')
     const tagsNot = tagParams(q, 'tagsNot[]')
+    const titleNot = tagParams(q, 'titleNot[]')
     const noScript = q.get('noscript') === '1'
     const hasScript = q.get('hasScript') === '1'
     const axis = q.get('axis') || ''
@@ -954,6 +964,7 @@ function serveVideosQuery(req, res) {
       params.push(...categories)
     }
     pushTagFilters(whereParts, params, tags, tagsAny, tagsNot)
+    pushTitleFilters(whereParts, params, titleNot)
     if (noScript) whereParts.push(SQL_NO_SCRIPT)
     if (hasScript) whereParts.push(SQL_HAS_SCRIPT)
     if (axis === 'multi') {
@@ -1062,6 +1073,7 @@ function serveVideosPage(req, res) {
     // tagsNot[]: none of these
     const tagsAny = tagParams(url.searchParams, 'tagsAny[]')
     const tagsNot = tagParams(url.searchParams, 'tagsNot[]')
+    const titleNot = tagParams(url.searchParams, 'titleNot[]')
     const media = url.searchParams.get('media') || ''
     const favorite = url.searchParams.get('favorite') === '1'
     const hasScript = url.searchParams.get('hasScript') === '1'
@@ -1097,6 +1109,7 @@ function serveVideosPage(req, res) {
       params.push(...categories)
     }
     pushTagFilters(whereParts, params, tags, tagsAny, tagsNot)
+    pushTitleFilters(whereParts, params, titleNot)
     if (media === 'video') {
       whereParts.push(SQL_HAS_VIDEO)
     } else if (media === 'script') {

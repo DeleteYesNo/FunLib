@@ -62,7 +62,8 @@
 
   // ── state (mirrored in the URL so inject.js's location.reload() keeps it) ──
   // tags = must have every one, any = at least one of them, not = must have none
-  var state = { q: '', page: 1, cats: [], tags: [], any: [], not: [], media: '', fav: false, variants: false };
+  // xt = title must not contain any of these words (tags are not always complete)
+  var state = { q: '', page: 1, cats: [], tags: [], any: [], not: [], xt: [], media: '', fav: false, variants: false };
   var facets = { categories: [], tags: [] };
   var showAll = {};
   var groupQuery = {};
@@ -91,6 +92,7 @@
     state.tags = p.getAll('tag').filter(Boolean);
     state.any = p.getAll('any').filter(Boolean);
     state.not = p.getAll('not').filter(Boolean);
+    state.xt = p.getAll('xt').filter(Boolean);
     state.media = p.get('media') || '';
     state.fav = p.get('fav') === '1';
     state.variants = p.get('variants') === 'all';
@@ -106,6 +108,7 @@
     state.tags.forEach(function (t) { p.append('tag', t); });
     state.any.forEach(function (t) { p.append('any', t); });
     state.not.forEach(function (t) { p.append('not', t); });
+    state.xt.forEach(function (t) { p.append('xt', t); });
     if (state.media) p.set('media', state.media);
     if (state.fav) p.set('fav', '1');
     if (state.variants) p.set('variants', 'all');
@@ -113,7 +116,16 @@
     var url = location.pathname + (qs ? '?' + qs : '');
     if (push) history.pushState(null, '', url); else history.replaceState(null, '', url);
   }
-  function hasFilters() { return !!(state.q || state.cats.length || state.tags.length || state.any.length || state.not.length || state.media || state.fav); }
+  function hasFilters() { return !!(state.q || state.cats.length || state.tags.length || state.any.length || state.not.length || state.xt.length || state.media || state.fav); }
+  function filterSummary() {
+    var parts = [];
+    if (state.q) parts.push('搜尋 ' + state.q);
+    state.cats.forEach(function (c) { parts.push(CATEGORY_NAMES[c] || ('#' + c)); });
+    if (state.media) parts.push(state.media === 'video' ? '有影片' : '只有腳本');
+    if (state.fav) parts.push('收藏');
+    parts = parts.concat(state.tags, state.any.map(function (t) { return t + '∪'; }), state.not.map(function (t) { return '−' + t; }), state.xt.map(function (t) { return '標題−' + t; }));
+    return parts.join(', ');
+  }
 
   // ── tag classification ──
   function groupOf(tag) {
@@ -294,6 +306,7 @@
     state.tags.forEach(function (t) { html += '<span class="chip" data-clear="tag" data-v="' + esc(t) + '">' + esc(t) + ' <span class="x">✕</span></span>'; });
     state.any.forEach(function (t) { html += '<span class="chip" data-clear="tag" data-v="' + esc(t) + '" title="任一">' + esc(t) + ' ∪ <span class="x">✕</span></span>'; });
     state.not.forEach(function (t) { html += '<span class="chip off" data-clear="not" data-v="' + esc(t) + '" title="排除">− ' + esc(t) + ' <span class="x">✕</span></span>'; });
+    state.xt.forEach(function (t) { html += '<span class="chip off" data-clear="xt" data-v="' + esc(t) + '" title="標題不含">標題− ' + esc(t) + ' <span class="x">✕</span></span>'; });
     el.innerHTML = html;
     Array.prototype.forEach.call(el.querySelectorAll('.chip'), function (chip) {
       chip.addEventListener('click', function () {
@@ -304,6 +317,7 @@
         else if (k === 'fav') state.fav = false;
         else if (k === 'tag') { state.tags = state.tags.filter(function (t) { return t !== v; }); state.any = state.any.filter(function (t) { return t !== v; }); }
         else if (k === 'not') state.not = state.not.filter(function (t) { return t !== v; });
+        else if (k === 'xt') { state.xt = state.xt.filter(function (t) { return t !== v; }); syncXtInput(); }
         state.page = 1;
         refresh(true);
       });
@@ -311,19 +325,51 @@
   }
 
   // ── data ──
-  function buildQuery() {
-    var p = new URLSearchParams();
-    p.set('page', String(state.page));
-    p.set('limit', String(pageSize()));
+  // The filter part of the /api/videos query (no paging / sort). Shared with
+  // window.FunLibFilter so the sidebar's Shuffle / Play All build their queue
+  // from the same rows this page shows.
+  function filterParams(p) {
     if (state.q) p.set('search', state.q);
     state.cats.forEach(function (c) { p.append('categories[]', String(c)); });
     state.tags.forEach(function (t) { p.append('tags[]', t); });
     state.any.forEach(function (t) { p.append('tagsAny[]', t); });
     state.not.forEach(function (t) { p.append('tagsNot[]', t); });
+    state.xt.forEach(function (t) { p.append('titleNot[]', t); });
     if (state.media) p.set('media', state.media);
     if (state.fav) p.set('favorite', '1');
     if (state.variants) p.set('variants', 'all');
+    return p;
+  }
+  function buildQuery() {
+    var p = new URLSearchParams();
+    p.set('page', String(state.page));
+    p.set('limit', String(pageSize()));
+    filterParams(p);
     return p.toString();
+  }
+  window.FunLibFilter = {
+    active: hasFilters,
+    params: function () { return filterParams(new URLSearchParams()); },
+    summary: filterSummary
+  };
+
+  // ── title keyword exclusion box ──
+  function parseXt(text) {
+    var seen = {};
+    return String(text || '').split(/[,，\n]/).map(function (s) { return s.trim(); }).filter(function (s) { if (!s || seen[s]) return false; seen[s] = true; return true; });
+  }
+  function syncXtInput() {
+    var el = $('xt');
+    if (!el) return;
+    if (document.activeElement !== el) el.value = state.xt.join(', ');
+    el.classList.toggle('on', state.xt.length > 0);
+  }
+  function commitXt() {
+    var next = parseXt($('xt').value);
+    if (next.join('\n') === state.xt.join('\n')) { syncXtInput(); return; }
+    state.xt = next;
+    state.page = 1;
+    refresh(true);
   }
 
   function loadFacets() {
@@ -356,6 +402,7 @@
     renderSidebar();
     renderActiveFilters();
     $('btn-fav').classList.toggle('on', state.fav);
+    syncXtInput();
     loadVideos();
   }
 
@@ -710,11 +757,14 @@
       qTimer = setTimeout(function () { state.q = $('q').value.trim(); state.page = 1; refresh(true); }, 300);
     });
     $('btn-fav').addEventListener('click', function () { state.fav = !state.fav; state.page = 1; refresh(true); });
+    $('xt').addEventListener('change', commitXt);
+    $('xt').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); commitXt(); $('xt').blur(); } });
+    syncXtInput();
     $('btn-blur').addEventListener('click', function () { settings.blur = !settings.blur; saveSettings(); applySettings(); });
     $('btn-settings').addEventListener('click', openSettings);
     $('btn-clear').addEventListener('click', function () {
       state.q = ''; $('q').value = '';
-      state.cats = []; state.tags = []; state.any = []; state.not = []; state.media = ''; state.fav = false;
+      state.cats = []; state.tags = []; state.any = []; state.not = []; state.xt = []; state.media = ''; state.fav = false;
       state.page = 1; refresh(true);
     });
     $('e-cancel').addEventListener('click', closeEdit);
@@ -731,7 +781,7 @@
       if (!$('edit-modal').hidden) closeEdit();
       if (!$('settings-modal').hidden) closeSettings();
     });
-    window.addEventListener('popstate', function () { readState(); $('q').value = state.q; refresh(false); });
+    window.addEventListener('popstate', function () { readState(); $('q').value = state.q; syncXtInput(); refresh(false); });
     $('lib-update').addEventListener('click', function () { applyLibraryUpdate(false); });
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && libUpdate.stale) applyLibraryUpdate(true);

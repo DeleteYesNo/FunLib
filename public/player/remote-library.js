@@ -52,7 +52,7 @@ const PLAYALL_AXIS_LABELS = { all: 'All', multi: 'Multi-axis', single: 'Single-a
 const DEFAULT_VIEW = {
   search: '', sort: 'dateAdded', order: 'desc', seed: 0,
   favorite: false, media: '', axis: '', axisNames: [], axisNamesMode: 'any',
-  noscript: false, hasScript: false, category: '', tags: [], tagsNot: []
+  noscript: false, hasScript: false, category: '', tags: [], tagsNot: [], titleNot: []
 };
 
 function $(id) { return document.getElementById(id); }
@@ -157,6 +157,8 @@ function sanitizeView(raw) {
   const strs = function(x) { return Array.isArray(x) ? x.filter(function(s) { return typeof s === 'string' && s; }) : []; };
   v.tags = uniq(strs(raw.tags).concat(typeof raw.tag === 'string' && raw.tag ? [raw.tag] : []));
   v.tagsNot = uniq(strs(raw.tagsNot)).filter(function(t) { return v.tags.indexOf(t) < 0; });
+  // titleNot: leave out titles containing any of these words (tags are not always complete)
+  v.titleNot = uniq(strs(raw.titleNot).map(function(s) { return s.trim(); }).filter(Boolean));
   return v;
 }
 function loadView() {
@@ -187,6 +189,7 @@ function queryFromView(v) {
   if (v.category !== '') q.categories = [Number(v.category)];
   if (v.tags.length) q.tags = v.tags.slice();
   if (v.tagsNot.length) q.tagsNot = v.tagsNot.slice();
+  if (v.titleNot.length) q.titleNot = v.titleNot.slice();
   return q;
 }
 function buildParams(v, pageNo, limit) {
@@ -348,6 +351,7 @@ function activeFilters(v) {
   if (v.category !== '') out.push({ key: 'category', label: categoryName(v.category), clear: { category: '' } });
   v.tags.forEach(function(t) { out.push({ key: 'tag', label: '#' + t, clear: { tags: v.tags.filter(function(x) { return x !== t; }) } }); });
   v.tagsNot.forEach(function(t) { out.push({ key: 'tagNot', label: '− #' + t, clear: { tagsNot: v.tagsNot.filter(function(x) { return x !== t; }) } }); });
+  v.titleNot.forEach(function(t) { out.push({ key: 'titleNot', label: 'Title − ' + t, clear: { titleNot: v.titleNot.filter(function(x) { return x !== t; }) } }); });
   return out;
 }
 function filterCount(v) { return activeFilters(v).filter(function(f) { return f.key !== 'search'; }).length; }
@@ -668,6 +672,17 @@ function filteredTitle() {
   const summary = filterSummary(view);
   return 'Library · ' + sortLabel(view) + (summary ? ' · ' + summary : '');
 }
+// Shuffle / Play All honour the view's filters (tags, category, search, title
+// words…) the way Play results does: the query rides along and the player
+// builds from those rows instead of the whole library.
+function withViewFilters(payload) {
+  if (filterCount(view) || view.search) payload.query = queryFromView(view);
+  return payload;
+}
+function viewFilterNote() {
+  const summary = filterSummary(view);
+  return summary ? ' · current filters: ' + summary : '';
+}
 function buildFiltered(shuffle) {
   const title = filteredTitle();
   buildQueue({
@@ -757,13 +772,19 @@ function openFiltersSheet() {
     if (facets && facets.tags.length) {
       list.push({ icon: '#', label: 'Tags', sub: tagsSummary(v), active: !!(v.tags.length || v.tagsNot.length), onClick: openTagSheet });
     }
+    list.push({ icon: 'T', label: 'Title must not contain…', sub: v.titleNot.length ? v.titleNot.join(', ') : 'Any', active: v.titleNot.length > 0, keepOpen: true,
+      onClick: function() {
+        const answer = window.prompt('Leave out titles containing (comma-separated), e.g. HMV, PMV:', v.titleNot.join(', '));
+        if (answer === null) return;
+        applyView({ titleNot: answer.split(/[,，]/).map(function(s) { return s.trim(); }).filter(Boolean) });
+      } });
     const count = filterCount(v);
     return {
       title: 'Filters', subtitle: count ? (count + ' active · ' + formatNum(total) + ' results') : 'No filters · ' + formatNum(total) + ' results',
       items: list,
       footer: { buttons: [
         { label: 'Clear filters', disabled: count === 0, keepOpen: true, onClick: function() {
-          applyView({ favorite: false, media: '', axis: '', axisNames: [], noscript: false, hasScript: false, category: '', tags: [], tagsNot: [] });
+          applyView({ favorite: false, media: '', axis: '', axisNames: [], noscript: false, hasScript: false, category: '', tags: [], tagsNot: [], titleNot: [] });
         } },
         { label: 'Done', onClick: function() { closeSheet(); } }
       ] }
@@ -886,7 +907,7 @@ function openShuffleSheet() {
     function modeItem(mode, label, count) {
       return {
         icon: '🔀', label: label, sub: count != null ? formatNum(count) + ' with script' : '', disabled: busy,
-        onClick: function() { buildQueue({ source: 'shuffle', mode: mode }, 'Shuffle ' + label.replace('Shuffle ', '')); }
+        onClick: function() { buildQueue(withViewFilters({ source: 'shuffle', mode: mode }), 'Shuffle ' + label.replace('Shuffle ', '')); }
       };
     }
     const list = [
@@ -898,7 +919,7 @@ function openShuffleSheet() {
       { label: 'Video filter', sub: VIDEO_FILTER_LABELS[getPref('videoFilter')] || 'All', keepOpen: true, onClick: cycleVideoFilter },
       { label: 'Axes', sub: axesSummary(getPref('axisNames'), getPref('axisNamesMode')), active: (getPref('axisNames') || []).length > 0, onClick: openPrefAxesSheet }
     ]);
-    return { title: 'Shuffle', subtitle: 'Builds a shuffled queue on the desktop player', items: list };
+    return { title: 'Shuffle', subtitle: 'Builds a shuffled queue on the desktop player' + viewFilterNote(), items: list };
   });
 }
 
@@ -907,15 +928,15 @@ function openPlayAllSheet() {
     const busy = localBusy || !!safeState().libraryBusy;
     const axis = getPref('playAllAxis');
     const list = [
-      { icon: '▶', label: 'By date added', sub: 'Newest first', disabled: busy, onClick: function() { buildQueue({ source: 'playall', sortKey: 'dateAdded' }, 'Play All · by date added'); } },
-      { icon: '▶', label: 'By name', sub: 'A → Z', disabled: busy, onClick: function() { buildQueue({ source: 'playall', sortKey: 'name' }, 'Play All · by name'); } },
+      { icon: '▶', label: 'By date added', sub: 'Newest first', disabled: busy, onClick: function() { buildQueue(withViewFilters({ source: 'playall', sortKey: 'dateAdded' }), 'Play All · by date added'); } },
+      { icon: '▶', label: 'By name', sub: 'A → Z', disabled: busy, onClick: function() { buildQueue(withViewFilters({ source: 'playall', sortKey: 'name' }), 'Play All · by name'); } },
       { separator: true },
       { label: 'All axes', active: axis === 'all', keepOpen: true, onClick: function() { setPref('playAllAxis', 'all'); } },
       { label: 'Multi-axis only', active: axis === 'multi', keepOpen: true, onClick: function() { setPref('playAllAxis', 'multi'); } },
       { label: 'Single-axis only', active: axis === 'single', keepOpen: true, onClick: function() { setPref('playAllAxis', 'single'); } },
       { separator: true }
     ].concat(prefToggleItems());
-    return { title: 'Play All', subtitle: 'Whole library, in order', items: list };
+    return { title: 'Play All', subtitle: (filterCount(view) || view.search ? 'Filtered library, in order' : 'Whole library, in order') + viewFilterNote(), items: list };
   });
 }
 

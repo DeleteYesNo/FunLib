@@ -1024,7 +1024,7 @@
       else if (Array.isArray(v)) v = v.join(',');
       params.set(k, String(v));
     }
-    const lists = ['categories', 'tags', 'tagsAny', 'tagsNot'];
+    const lists = ['categories', 'tags', 'tagsAny', 'tagsNot', 'titleNot'];
     for (let j = 0; j < lists.length; j++) {
       const k = lists[j];
       const raw = q[k];
@@ -1035,6 +1035,17 @@
   }
 
   const SHUFFLE_MODE_LABELS = { all: 'All', multi: 'Multi-axis', single: 'Single-axis' };
+
+  // Does a phone query narrow the library at all? (sort / order / seed alone do not.)
+  function hasFilterQuery(q) {
+    if (!q || typeof q !== 'object') return false;
+    const keys = ['search', 'favorite', 'media', 'axis', 'axisNames', 'noscript', 'hasScript', 'categories', 'tags', 'tagsAny', 'tagsNot', 'titleNot'];
+    for (let i = 0; i < keys.length; i++) {
+      const v = q[keys[i]];
+      if (Array.isArray(v) ? v.length > 0 : (v !== undefined && v !== null && v !== '' && v !== false && v !== '0')) return true;
+    }
+    return false;
+  }
 
   async function handleLibraryBuildQueue(payload) {
     const qb = getQueueBuilder();
@@ -1058,9 +1069,13 @@
 
       // 4. Fetch the candidate rows (+ the whole library as donor pool when
       //    borrow is on; for 'filtered' that is a second, parallel request).
+      // A phone view with filters active sends its query along with shuffle /
+      // playall too, so those build from the rows the phone shows (the desktop
+      // sidebar does the same through window.FunLibFilter).
+      const filteredRows = source === 'filtered' || hasFilterQuery(payload.query);
       let videos;
       let donorPool = null;
-      if (source === 'filtered') {
+      if (filteredRows) {
         const jobs = [fetchJson(buildFilteredUrl(payload.query))];
         if (prefs.borrow) jobs.push(fetchLibraryList());
         const results = await Promise.all(jobs);
@@ -1089,11 +1104,11 @@
       if (source === 'shuffle') {
         const mode = (payload.mode === 'multi' || payload.mode === 'single') ? payload.mode : 'all';
         spec = Object.assign({}, common, { source: 'shuffle', mode: mode, shuffle: true });
-        title = 'Shuffle ' + SHUFFLE_MODE_LABELS[mode];
+        title = 'Shuffle ' + SHUFFLE_MODE_LABELS[mode] + (filteredRows ? ' \u00b7 filtered' : '');
       } else if (source === 'playall') {
         const sortKey = payload.sortKey === 'name' ? 'name' : 'dateAdded';
         spec = Object.assign({}, common, { source: 'playall', mode: prefs.playAllAxis, sortKey: sortKey, shuffle: false });
-        title = 'Play All \u00b7 ' + (sortKey === 'name' ? 'by name' : 'by date added');
+        title = 'Play All \u00b7 ' + (sortKey === 'name' ? 'by name' : 'by date added') + (filteredRows ? ' \u00b7 filtered' : '');
       } else {
         // The phone already filtered server-side; only script presence,
         // dedupe / deprioritize / borrow apply here.

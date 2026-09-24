@@ -68,6 +68,10 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .active-filters .chip.off { background: #7f1d1d; color: #fecaca; }
 .chip-search { width: 100%; margin-bottom: 6px; padding: 4px 8px; background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; transition: border-color .12s; }
 .chip-search:hover { border-color: var(--accent2); }
+.xt-row { padding: 4px 4px 6px; }
+#xt { width: 100%; padding: 4px 8px; background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; transition: border-color .12s; }
+#xt:hover, #xt:focus { border-color: var(--accent2); }
+#xt.on { border-color: #b91c1c; }
 .more-link { font-size: 11px; color: var(--accent2); cursor: pointer; padding: 4px 2px 0; }
 .more-link:hover { text-decoration: underline; color: #fff; }
 .sb-foot { padding: 12px 4px; font-size: 11px; color: var(--text2); border-top: 1px solid var(--border); }

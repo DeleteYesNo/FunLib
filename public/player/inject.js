@@ -1174,17 +1174,52 @@
     }
   }
 
+  // Rows a Shuffle / Play All queue is built from. When the library page has
+  // filters active (tags include / exclude, category, search, title words…)
+  // it is that filter's result — the same rows the grid shows — otherwise the
+  // whole library. window.FunLibFilter is set by library.js; on /legacy it is
+  // missing and the whole library is used as before.
+  function pageFilter() {
+    var f = window.FunLibFilter;
+    return f && typeof f.active === 'function' && f.active() ? f : null;
+  }
+  function queueCandidates() {
+    var f = pageFilter();
+    if (!f) return Promise.resolve({ rows: allVideosList, filtered: false });
+    var p = f.params();
+    p.set('nocookie', '1');
+    p.set('slim', '1');
+    p.set('limit', '0');
+    return fetch('/api/videos?' + p.toString())
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(d) { return { rows: (d && d.videos) || [], filtered: true }; })
+      .catch(function() { showToast('Filter query failed, using the whole library'); return { rows: allVideosList, filtered: false }; });
+  }
+  // The player tab has to be opened inside the click (popup blockers), but the
+  // filtered rows arrive later: open it blank first, navigate once the queue
+  // is saved, close it when there is nothing to play.
+  function openPlayerWhenBuilt(build, url) {
+    var win = pageFilter() ? _origOpen.call(window, 'about:blank', '_blank') : null;
+    queueCandidates().then(function(c) {
+      var ok = build(c);
+      if (!ok) { if (win) { try { win.close(); } catch (e) {} } return; }
+      if (win) win.location.href = url; else _origOpen.call(window, url, '_blank');
+    });
+  }
+
   // mode: 'all' | 'multi' | 'single'
   function buildShuffleQueue(mode) {
     var qb = getQueueBuilder();
     if (!qb) { showToast(QB_MISSING_TOAST); return; }
     warnIfNoDonors();
-    var res = qb.buildQueue(allVideosList, buildQueueSpec('shuffle', mode, null, true));
-    if (res.items.length === 0) { showToast('No videos available for this mode'); return; }
-    saveBorrowDonors(res.donors);
-    saveQueue(res.items);
-    showToast('Queue: ' + res.items.length + ' videos (' + mode + ')');
-    _origOpen.call(window, '/player/?queue=1&shuffle=1', '_blank');
+    openPlayerWhenBuilt(function(c) {
+      var res = qb.buildQueue(c.rows, buildQueueSpec('shuffle', mode, null, true));
+      if (res.items.length === 0) { showToast('No videos available for this mode' + (c.filtered ? ' with the current filters' : '')); return false; }
+      saveBorrowDonors(res.donors);
+      saveQueue(res.items);
+      showToast('Queue: ' + res.items.length + ' videos (' + mode + (c.filtered ? ', current filters' : '') + ')');
+      return true;
+    }, '/player/?queue=1&shuffle=1');
   }
 
   // sortKey: 'dateAdded' (newest importDate first) | 'name' (threadName A→Z)
@@ -1193,14 +1228,16 @@
     var qb = getQueueBuilder();
     if (!qb) { showToast(QB_MISSING_TOAST); return; }
     warnIfNoDonors();
-    var res = qb.buildQueue(allVideosList, buildQueueSpec('playall', playAllAxis, sortKey, false));
-    saveBorrowDonors(res.donors);
-    if (res.items.length === 0) { showToast('No videos available for this filter'); return; }
-    saveQueue(res.items);
-    var axisLabel = playAllAxis === 'multi' ? 'multi-axis' : (playAllAxis === 'single' ? 'single-axis' : 'all axes');
-    var sortLabel = sortKey === 'name' ? 'by name' : 'by date added';
-    showToast('Queue: ' + res.items.length + ' videos (' + sortLabel + ', ' + axisLabel + ')');
-    _origOpen.call(window, '/player/?queue=1', '_blank');
+    openPlayerWhenBuilt(function(c) {
+      var res = qb.buildQueue(c.rows, buildQueueSpec('playall', playAllAxis, sortKey, false));
+      saveBorrowDonors(res.donors);
+      if (res.items.length === 0) { showToast('No videos available for this filter' + (c.filtered ? ' with the current filters' : '')); return false; }
+      saveQueue(res.items);
+      var axisLabel = playAllAxis === 'multi' ? 'multi-axis' : (playAllAxis === 'single' ? 'single-axis' : 'all axes');
+      var sortLabel = sortKey === 'name' ? 'by name' : 'by date added';
+      showToast('Queue: ' + res.items.length + ' videos (' + sortLabel + ', ' + axisLabel + (c.filtered ? ', current filters' : '') + ')');
+      return true;
+    }, '/player/?queue=1');
   }
 
   // ===== HISTORY PANEL =====

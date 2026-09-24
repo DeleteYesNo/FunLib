@@ -15,6 +15,7 @@
     "start-sfw": "cross-env NEXT_PUBLIC_SFW=1 next dev"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.128.0",
     "@radix-ui/react-dialog": "^1.0.5",
     "@radix-ui/react-dropdown-menu": "^2.0.6",
     "@radix-ui/react-select": "^2.0.0",

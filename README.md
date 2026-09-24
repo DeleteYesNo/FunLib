@@ -49,6 +49,7 @@ For a test instance that must not touch the real library, copy the data first: `
 | `public/player/queue-builder.js` | Queue-building logic shared by sidebar and player |
 | `launch-player.ps1` | Opens / positions / closes the player window on request from the phone |
 | `tools/make-test-data.js` | Copies the library data for a test instance (`ERODECK_DATA_DIR`) |
+| `tools/auto-tag.js` | Suggests missing type tags (hmv / pmv / fap-hero …) from titles with Claude (`suggest`, needs `ANTHROPIC_API_KEY`), applies a reviewed list (`apply`, only adds tags), `undo` |
 | `.next/` | Compiled library UI inherited from EroDeck (no sources) |
 | `DEVLOG.md` | Development log: decisions, pitfalls, what to read before touching things |
 

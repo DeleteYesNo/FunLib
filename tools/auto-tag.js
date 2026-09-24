@@ -15,6 +15,8 @@
  *                                  [--tags hmv,pmv,...] [--out <file.jsonl>]
  *   node tools/auto-tag.js apply <suggest.jsonl> [--min-confidence 0.7] [--dry-run]
  *   node tools/auto-tag.js undo  <applied.jsonl>
+ *   node tools/auto-tag.js export [--chunks 10] [--dir <dir>]   (for a Claude Code subagent run: no API key)
+ *   node tools/auto-tag.js review <a.jsonl> [b.jsonl …]         (merge + markdown table)
  *
  * Files land in <data dir>/auto-tags/. ERODECK_DATA_DIR is honoured like the
  * server, so a test copy (tools/make-test-data.js) can be tagged first.
@@ -286,6 +288,69 @@ function apply(args) {
   }
 }
 
+// export: the same batches suggest() would send, as files a Claude Code
+// subagent can classify without an API key — <dir>/instructions.md (the
+// system prompt + the output line format) and <dir>/chunk-NN.json. The agent
+// writes <dir>/chunk-NN.out.jsonl in suggest()'s line format, so `review` and
+// `apply` work on it unchanged.
+function exportChunks(args) {
+  const vocab = args.tags ? String(args.tags).split(',').map(s => s.trim().toLowerCase()).filter(Boolean) : DEFAULT_TAGS
+  const chunks = Math.max(1, parseInt(args.chunks || '10', 10) || 10)
+  const rows = loadRows(parseInt(args.limit || '0', 10) || 0, vocab)
+  const dir = args.dir ? path.resolve(String(args.dir)) : path.join(OUT_DIR, 'export-' + stamp())
+  fs.mkdirSync(dir, { recursive: true })
+  const per = Math.ceil(rows.length / chunks)
+  let n = 0
+  for (let i = 0; i < rows.length; i += per) {
+    const name = 'chunk-' + String(++n).padStart(2, '0')
+    const items = rows.slice(i, i + per).map(r => ({ id: r.id, title: titleOf(r.name), creator: r.author, existing_tags: r.tags }))
+    fs.writeFileSync(path.join(dir, name + '.json'), JSON.stringify(items, null, 0) + '\n')
+  }
+  const instr = [
+    '# Tagging instructions', '',
+    systemPrompt(vocab), '',
+    '## Input / output', '',
+    'Each chunk-NN.json is a JSON array of {id, title, creator, existing_tags}. For every entry write ONE line to chunk-NN.out.jsonl (same folder), in input order, as a JSON object:',
+    '',
+    '{"id": "<id>", "name": "<title, prefixed with (creator) and a space when creator is non-empty>", "creator": "<creator>", "existing": [<existing_tags>], "add": [<tags to add, from the allowed list only, none already present>], "confidence": <0-1>, "reason": "<one short sentence, empty when add is empty>"}',
+    '',
+    'Write an entry for every id, including those with an empty add list. Do not skip, reorder, or invent ids. Do not modify the input files.',
+  ].join('\n')
+  fs.writeFileSync(path.join(dir, 'instructions.md'), instr + '\n')
+  console.log(`> exported ${rows.length} works into ${n} chunk(s) of ≤${per}: ${dir}`)
+}
+
+// review: merge one or more jsonl files (suggest output or subagent output)
+// into <first>.merged.jsonl and write the markdown table for it.
+function review(args) {
+  const files = args._.slice(1).map(f => path.resolve(f))
+  if (!files.length) throw new Error('usage: review <a.jsonl> [b.jsonl …]')
+  const seen = new Set()
+  const lines = []
+  let bad = 0
+  for (const f of files) {
+    for (const l of fs.readFileSync(f, 'utf8').split(/\r?\n/)) {
+      if (!l.trim()) continue
+      let x
+      try { x = JSON.parse(l) } catch (e) { bad++; continue }
+      if (!x || typeof x.id !== 'string' || seen.has(x.id)) continue
+      seen.add(x.id)
+      x.add = Array.isArray(x.add) ? Array.from(new Set(x.add.map(t => String(t).toLowerCase()))) : []
+      x.existing = Array.isArray(x.existing) ? x.existing : []
+      x.name = String(x.name || '')
+      x.creator = String(x.creator || '')
+      x.confidence = Number(x.confidence) || 0
+      x.reason = String(x.reason || '')
+      lines.push(x)
+    }
+  }
+  const outFile = files.length === 1 ? files[0] : files[0].replace(/\.jsonl$/, '') + '.merged.jsonl'
+  if (files.length > 1) fs.writeFileSync(outFile, lines.map(x => JSON.stringify(x)).join('\n') + '\n')
+  const withAdd = lines.filter(x => x.add.length).length
+  console.log(`> ${lines.length} works (${withAdd} with additions), ${bad} unparsable line(s) skipped${files.length > 1 ? ' → ' + outFile : ''}`)
+  writeReview(outFile)
+}
+
 function undo(args) {
   const file = args._[1]
   if (!file) throw new Error('usage: undo <applied.jsonl>')
@@ -315,8 +380,10 @@ async function main() {
   if (cmd === 'suggest') await suggest(args)
   else if (cmd === 'apply') apply(args)
   else if (cmd === 'undo') undo(args)
+  else if (cmd === 'export') exportChunks(args)
+  else if (cmd === 'review') review(args)
   else {
-    console.log('usage:\n  node tools/auto-tag.js suggest [--limit N] [--model claude-opus-5-5] [--effort medium] [--batch 40] [--concurrency 4] [--tags a,b] [--out file] [--print-prompt]\n  node tools/auto-tag.js apply <suggest.jsonl> [--min-confidence 0.7] [--dry-run]\n  node tools/auto-tag.js undo <applied.jsonl>')
+    console.log('usage:\n  node tools/auto-tag.js suggest [--limit N] [--model claude-opus-5-5] [--effort medium] [--batch 40] [--concurrency 4] [--tags a,b] [--out file] [--print-prompt]\n  node tools/auto-tag.js apply <suggest.jsonl> [--min-confidence 0.7] [--dry-run]\n  node tools/auto-tag.js undo <applied.jsonl>\n  node tools/auto-tag.js export [--chunks 10] [--dir <dir>] [--limit N]\n  node tools/auto-tag.js review <a.jsonl> [b.jsonl …]')
     process.exitCode = 1
   }
 }

@@ -452,12 +452,15 @@ const cachedValEls = {}; // Cached DOM references for axis values
 let axisSettings = {}; // Per-axis range settings
 let globalSpeed = 1.0;
 // Playback speed: the timing source's rate (video.playbackRate / VirtualTimer),
-// so the script follows the video exactly. Not persisted — every load is 1x.
+// so the script follows the video exactly. Kept for the life of the tab, so a
+// queue plays every item at the chosen speed; a fresh tab starts at 1x.
 let playbackRate = 1.0;
 function setPlaybackRate(r) {
   r = Math.round(Math.max(0.25, Math.min(2, Number(r) || 1)) * 100) / 100;
   playbackRate = r;
-  try { if (videoEl) videoEl.playbackRate = r; } catch (e) {}
+  // defaultPlaybackRate is what the element falls back to when a new src is
+  // loaded, so the next queue item starts at this speed instead of 1x.
+  try { if (videoEl) { videoEl.defaultPlaybackRate = r; videoEl.playbackRate = r; } } catch (e) {}
   if (timingSource && timingSource !== videoEl) timingSource.playbackRate = r;
   const sl = document.getElementById('rateSlider'), val = document.getElementById('rateVal');
   if (sl && Math.abs(Number(sl.value) - r) > 0.001) sl.value = String(r);
@@ -470,10 +473,15 @@ function initPlaybackRateControls() {
   if (reset) reset.addEventListener('click', () => setPlaybackRate(1));
   if (videoEl) {
     videoEl.addEventListener('ratechange', () => {
-      // the element's rate is the truth (a re-set src resets it to 1)
-      if (Math.abs(videoEl.playbackRate - playbackRate) > 0.001) setPlaybackRate(videoEl.playbackRate);
+      if (Math.abs(videoEl.playbackRate - playbackRate) < 0.001) return;
+      // Loading a new src resets the element to its default rate before any
+      // metadata exists; that is not the user's choice, so put ours back.
+      if (videoEl.readyState < 1) { try { videoEl.playbackRate = playbackRate; } catch (e) {} return; }
+      setPlaybackRate(videoEl.playbackRate);
     });
-    videoEl.addEventListener('loadedmetadata', () => { if (Math.abs(videoEl.playbackRate - playbackRate) > 0.001) videoEl.playbackRate = playbackRate; });
+    const reapplyRate = () => { if (Math.abs(videoEl.playbackRate - playbackRate) > 0.001) { try { videoEl.playbackRate = playbackRate; } catch (e) {} } };
+    videoEl.addEventListener('loadstart', reapplyRate);
+    videoEl.addEventListener('loadedmetadata', reapplyRate);
   }
 }
 let globalOffset = 0;

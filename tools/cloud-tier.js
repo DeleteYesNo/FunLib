@@ -2,7 +2,7 @@
 //
 //   node tools/cloud-tier.js status
 //   node tools/cloud-tier.js plan [--max-mbps 30] [--out plan.json]
-//   node tools/cloud-tier.js push <work folder>... | --plan plan.json [--limit N] [--dry-run]
+//   node tools/cloud-tier.js push <work folder>... | --plan plan.json [--limit N] [--shard i/n] [--min-age-hours 24] [--dry-run]
 //   node tools/cloud-tier.js commit [<work folder>...]      (delete the local copies kept by push)
 //   node tools/cloud-tier.js pull <work folder>... [--purge-remote]
 //
@@ -117,13 +117,25 @@ function plan() {
   if (out) fs.writeFileSync(out, JSON.stringify(picks, null, 1))
 }
 
-function push(works, dryRun) {
-  const done = manifest()
+function newestMtime(dir) {
+  let t = 0
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    t = Math.max(t, e.isDirectory() ? newestMtime(p) : fs.statSync(p).mtimeMs)
+  }
+  return t
+}
+
+function push(works, dryRun, minAgeHours) {
   for (const work of works.map(w => path.resolve(w))) {
     const t0 = Date.now()
     try {
       if (isLink(work)) { console.log('skip (already in the cloud):', work); continue }
       if (!fs.statSync(work).isDirectory()) throw new Error('not a folder')
+      // A folder FunPairDL wrote to recently may still be getting files (and
+      // is likely to be watched soon): leave it local for now.
+      const ageH = (Date.now() - newestMtime(work)) / 3600e3
+      if (ageH < minAgeHours) { console.log(`skip (changed ${ageH.toFixed(1)} h ago):`, work); continue }
       const rp = remotePath(work), mp = mountPath(work), pend = pendingDir(work)
       const files = listFiles(work), bytes = files.reduce((a, f) => a + f.size, 0)
       if (dryRun) { console.log(`would push ${(bytes / 1e6).toFixed(0)} MB  ${work} -> ${rp}`); continue }
@@ -136,12 +148,17 @@ function push(works, dryRun) {
       // 3. a junction next to the root (never inside it, so a scan can't see a
       //    second copy), checked, then two renames swap it in
       fs.mkdirSync(pend, { recursive: true })
-      const id = Date.now().toString(36)
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6) // shards run side by side
       const link = path.join(pend, 'link-' + id), keep = path.join(pend, path.basename(work) + ' [' + id + ']')
       fs.symlinkSync(mp, link, 'junction')
       sameSizes(work, link, 'junction')
       fs.renameSync(work, keep)
       try { fs.renameSync(link, work) } catch (e) { fs.renameSync(keep, work); throw e }
+      // A file written into the folder between the upload and the swap is only
+      // in the local copy now: send it up as well (copy skips what is there).
+      rclone('copy', keep, rp, '--transfers', '4')
+      vfsRefresh(work)
+      sameSizes(keep, work, 'cloud after swap')
       log({ work, state: 'pushed', remote: rp, mount: mp, local: keep, files: files.length, bytes })
       console.log(`pushed ${(bytes / 1e6).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s  ${work}`)
     } catch (e) {
@@ -174,8 +191,11 @@ function pull(works, purge) {
       const pend = pendingDir(work), id = Date.now().toString(36)
       const back = path.join(pend, 'pull-' + id), oldLink = path.join(pend, 'oldlink-' + id)
       fs.mkdirSync(pend, { recursive: true })
-      if (r.local && fs.existsSync(r.local)) fs.renameSync(r.local, back) // never committed: the local copy is still here
-      else { rclone('copy', r.remote, back, '--transfers', '4'); rclone('check', back, r.remote, '--one-way') }
+      // Never committed: the local copy is still here, but FunPairDL may have
+      // added scripts to the cloud folder since — bring those down first.
+      if (r.local && fs.existsSync(r.local)) fs.renameSync(r.local, back)
+      rclone('copy', r.remote, back, '--transfers', '4')
+      rclone('check', r.remote, back, '--one-way')
       sameSizes(work, back, 'pulled copy')
       fs.renameSync(work, oldLink)
       try { fs.renameSync(back, work) } catch (e) { fs.renameSync(oldLink, work); throw e }
@@ -202,9 +222,14 @@ function status() {
 if (cmd === 'plan') plan()
 else if (cmd === 'push') {
   const dry = has('--dry-run'), planFile = flag('--plan', null), limit = Number(flag('--limit', 0))
+  const minAge = Number(flag('--min-age-hours', 24))
+  // --shard i/n: this process takes every n-th work, so n processes can push
+  // side by side (each work has ~20-30 s of fixed checking overhead).
+  const shard = /^(\d+)\/(\d+)$/.exec(flag('--shard', '0/1'))
   let works = planFile ? JSON.parse(fs.readFileSync(planFile, 'utf8')).map(p => p.work) : args
   if (limit) works = works.slice(0, limit)
-  push(works, dry)
+  works = works.filter((w, i) => i % Number(shard[2]) === Number(shard[1]))
+  push(works, dry, minAge)
 } else if (cmd === 'commit') commit(args)
 else if (cmd === 'pull') { const purge = has('--purge-remote'); pull(args, purge) }
 else if (cmd === 'status') status()

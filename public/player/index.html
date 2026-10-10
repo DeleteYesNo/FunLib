@@ -1985,6 +1985,10 @@ function hidePlayerOverlay() {
 // --- Video error handling + stall watchdog ---
 const VIDEO_ERROR_NAMES = { 1: 'aborted', 2: 'network error', 3: 'decode error', 4: 'source not supported' };
 const STALL_WATCHDOG_MS = 10000;
+// Before a src has played at all: a work folder on the cloud tier can take
+// 5-15 s to open the first time, which is not a stall.
+const STALL_FIRST_PLAY_MS = 30000;
+let stallPlayedSrc = null;        // src that has reached 'playing' at least once
 let videoErrorStreak = 0;         // consecutive queue items that failed to play
 let videoErrorAdvanceTimer = null;
 let stallWatchTimer = null;
@@ -2044,10 +2048,33 @@ function videoBufferedEnd() {
 // Armed on waiting/stalled, disarmed by timeupdate/playing. If the position is
 // frozen for STALL_WATCHDOG_MS and the buffer stopped growing, try one
 // load()+seek recovery per src, then fail over to the error flow.
+function stallTimeoutMs() {
+  return (videoEl.currentSrc || videoEl.src) === stallPlayedSrc ? STALL_WATCHDOG_MS : STALL_FIRST_PLAY_MS;
+}
+
 function armStallWatchdog() {
   if (isScriptOnly || stallWatchTimer) return;
   stallLastBufferedEnd = videoBufferedEnd();
-  stallWatchTimer = setTimeout(onStallTimeout, STALL_WATCHDOG_MS);
+  stallWatchTimer = setTimeout(onStallTimeout, stallTimeoutMs());
+}
+
+// Cloud-tier works open slowly the first time (fetching the file link and the
+// first bytes); a second open takes ~1 s because the mounted drive caches
+// them. When an item starts playing, read the start of the next queue item -
+// and its tail, where a non-faststart MP4 keeps its index - so the switch is
+// quick. Local files just get read from disk; it is a few MB.
+const PREFETCH_HEAD_BYTES = 16 * 1024 * 1024;
+const PREFETCH_TAIL_BYTES = 1024 * 1024;
+let prefetchedUrl = null;
+
+function prefetchNextQueueItem() {
+  if (!isQueueMode || currentQueueIndex < 0) return;
+  const next = queue[currentQueueIndex + 1];
+  const url = next && next.videoUrl;
+  if (!url || url === prefetchedUrl || !/^\/media\//.test(url)) return;
+  prefetchedUrl = url;
+  const read = range => fetch(url, { headers: { Range: range } }).then(r => r.arrayBuffer()).catch(() => {});
+  read('bytes=0-' + (PREFETCH_HEAD_BYTES - 1)).then(() => read('bytes=-' + PREFETCH_TAIL_BYTES));
 }
 
 function onStallTimeout() {
@@ -2057,7 +2084,7 @@ function onStallTimeout() {
   if (bufEnd > stallLastBufferedEnd + 0.01) {
     // Data is still arriving - keep watching instead of interrupting the load.
     stallLastBufferedEnd = bufEnd;
-    stallWatchTimer = setTimeout(onStallTimeout, STALL_WATCHDOG_MS);
+    stallWatchTimer = setTimeout(onStallTimeout, stallTimeoutMs());
     return;
   }
   const src = videoEl.currentSrc || videoEl.src;
@@ -2076,7 +2103,7 @@ function onStallTimeout() {
   const metaTimer = setTimeout(() => {
     if (stallRecoveryCleanup) stallRecoveryCleanup();
     handleVideoFatalError('stalled');
-  }, STALL_WATCHDOG_MS);
+  }, stallTimeoutMs());
   stallRecoveryCleanup = () => {
     clearTimeout(metaTimer);
     videoEl.removeEventListener('loadedmetadata', onMeta);
@@ -2101,8 +2128,10 @@ function setupVideoPlayer() {
   });
   videoEl.addEventListener('playing', () => {
     videoErrorStreak = 0; // a successfully playing item breaks the failure streak
+    stallPlayedSrc = videoEl.currentSrc || videoEl.src;
     clearStallWatchdog();
     hidePlayerOverlay();
+    prefetchNextQueueItem();
   });
   videoEl.addEventListener('error', () => {
     const err = videoEl.error;

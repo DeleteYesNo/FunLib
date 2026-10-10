@@ -2306,7 +2306,18 @@ async function collectAllFilesAsync(dir, collected, walkState) {
       walkState.entries++
       if (walkState.entries % 50 === 0) await yieldToEventLoop()
       const fullPath = path.join(dir, entry.name)
-      if (entry.isDirectory()) {
+      let isDir = entry.isDirectory()
+      if (!isDir && entry.isSymbolicLink()) {
+        // A junction/symlink — a work folder moved to the cloud tier points
+        // into the cloud drive. Follow it; a dead one (drive not mounted) is
+        // skipped, and cleanup leaves the rows behind it alone.
+        try {
+          const st = await fs.promises.stat(fullPath)
+          if (st.isDirectory()) isDir = true
+          else if (!st.isFile()) continue
+        } catch (e) { walkState.deadLinks = (walkState.deadLinks || 0) + 1; continue }
+      }
+      if (isDir) {
         if (entry.name.toLowerCase() === TRASH_DIR_NAME) continue // deleted works live here
         await collectAllFilesAsync(fullPath, collected, walkState)
       } else {
@@ -2793,6 +2804,28 @@ function mediaUrlFolderIdx(url) {
   return m ? parseInt(m[1], 10) : 0
 }
 
+// True when absPath sits behind a junction/symlink that points nowhere right
+// now — a cloud-tier work folder while the cloud drive is not mounted. Its
+// files are unavailable, not deleted. cache: Map(lowercased dir -> dead).
+function behindDeadLink(absPath, root, cache) {
+  const top = path.resolve(root).toLowerCase()
+  let dir = path.dirname(path.resolve(absPath))
+  while (dir.toLowerCase().startsWith(top + path.sep)) {
+    const key = dir.toLowerCase()
+    let dead = cache.get(key)
+    if (dead === undefined) {
+      dead = false
+      try { if (fs.lstatSync(dir).isSymbolicLink() && !fs.existsSync(dir)) dead = true } catch (e) {}
+      cache.set(key, dead)
+    }
+    if (dead) return true
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return false
+}
+
 // --- Cleanup: remove DB entries whose video files no longer exist on disk ---
 // Async version: yields event loop between batches so server stays responsive
 // onlyFolder: check just the rows of that media root (auto-sync).
@@ -2805,6 +2838,15 @@ async function cleanupMissingVideos(onlyFolder) {
     const onlyIdx = onlyFolder ? MEDIA_DIRS.indexOf(onlyFolder) : -1
     // An unmounted drive is not a deleted library: leave its rows alone.
     const rootPresent = MEDIA_DIRS.map(d => fs.existsSync(d))
+    // Same for a cloud-tier work folder whose drive is not mounted right now.
+    const linkCache = new Map()
+    let unavailable = 0
+    const markMissing = (row, rowIdx) => {
+      const url = firstMediaUrl(row, 'videoLinks') || firstMediaUrl(row, 'funscriptLinks')
+      const abs = url && resolveMediaPath(decodeURIComponent(url.replace(/^\/media\//, '')))
+      if (abs && rowIdx >= 0 && behindDeadLink(abs, MEDIA_DIRS[rowIdx], linkCache)) { unavailable++; return }
+      toDelete.push(row)
+    }
 
     const BATCH_SIZE = 50
     for (let bi = 0; bi < rows.length; bi += BATCH_SIZE) {
@@ -2831,7 +2873,7 @@ async function cleanupMissingVideos(onlyFolder) {
               const resolved = resolveMediaPath(decodeURIComponent(url.replace(/^\/media\//, '')))
               if (resolved && fs.existsSync(resolved)) { anyScriptExists = true; break }
             }
-            if (!anyScriptExists) toDelete.push(row)
+            if (!anyScriptExists) markMissing(row, rowIdx)
             continue
           }
 
@@ -2845,7 +2887,7 @@ async function cleanupMissingVideos(onlyFolder) {
             }
           }
           if (!anyExists) {
-            toDelete.push(row)
+            markMissing(row, rowIdx)
             continue
           }
           // Variant row: the shared video is still there, but the row only
@@ -2858,7 +2900,7 @@ async function cleanupMissingVideos(onlyFolder) {
               const resolved = resolveMediaPath(decodeURIComponent(url.replace(/^\/media\//, '')))
               if (resolved && fs.existsSync(resolved)) { anyScriptExists = true; break }
             }
-            if (!anyScriptExists) toDelete.push(row)
+            if (!anyScriptExists) markMissing(row, rowIdx)
           }
         } catch (e) {}
       }
@@ -2868,6 +2910,7 @@ async function cleanupMissingVideos(onlyFolder) {
       }
     }
 
+    if (unavailable) console.log(`> Cleanup: kept ${unavailable} entries behind an unreachable cloud-tier link`)
     if (toDelete.length > 0) {
       const deleteStmt = db.prepare('DELETE FROM videos WHERE id = ?')
       const deleteTx = db.transaction((ids) => {
@@ -4074,7 +4117,9 @@ function listMediaFilesSync(dir, out) {
   try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { return out }
   for (const e of entries) {
     const p = path.join(dir, e.name)
-    if (e.isDirectory()) listMediaFilesSync(p, out)
+    let isDir = e.isDirectory()
+    if (!isDir && e.isSymbolicLink()) { try { isDir = fs.statSync(p).isDirectory() } catch (err) { continue } }
+    if (isDir) listMediaFilesSync(p, out)
     else if (MEDIA_FILE_RE.test(e.name)) out.push(p)
   }
   return out

@@ -1,0 +1,211 @@
+// Move whole work folders to a cloud drive and back, without FunLib noticing.
+//
+//   node tools/cloud-tier.js status
+//   node tools/cloud-tier.js plan [--max-mbps 30] [--out plan.json]
+//   node tools/cloud-tier.js push <work folder>... | --plan plan.json [--limit N] [--dry-run]
+//   node tools/cloud-tier.js commit [<work folder>...]      (delete the local copies kept by push)
+//   node tools/cloud-tier.js pull <work folder>... [--purge-remote]
+//
+// A pushed work folder is uploaded with rclone, checked (MD5 on the remote),
+// read back through the mounted cloud drive, and then replaced by a directory
+// junction pointing at its copy on that drive. The library keeps seeing the
+// same path, so media URLs, row ids, favorites and history never change.
+// The local files are moved aside to <drive>:\_funlib_cloud_pending and only
+// deleted by `commit`. Settings: <data dir>/cloud-tier.json, e.g.
+//
+//   { "rclone": "C:\\...\\rclone.exe", "remote": "funlib-gofile:", "mount": "X:\\",
+//     "rcUrl": "http://127.0.0.1:5572/", "prefix": "FunLib" }
+//
+// A root D:\Media is stored as <remote><prefix>/D/Media.
+const fs = require('fs')
+const path = require('path')
+const { execFileSync } = require('child_process')
+
+const DATA_DIR = process.env.ERODECK_DATA_DIR ? path.resolve(process.env.ERODECK_DATA_DIR) : path.join(__dirname, '..', 'data')
+const FFPROBE = 'C:\\Program Files\\ffmpeg-7.0.2-essentials_build\\bin\\ffprobe.exe'
+const VIDEO_RE = /\.(mp4|mkv|webm|mov|avi|wmv|m4v|flv|ts)$/i
+const VR_RE = /(^|[^a-z])(vr|180|360|sbs|fisheye|_lr)([^a-z]|$)/i
+const TRASH = '_trash'
+
+const cfg = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'cloud-tier.json'), 'utf8'))
+const roots = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'folders.json'), 'utf8')).folders.map(r => path.resolve(r))
+const MANIFEST = path.join(DATA_DIR, 'cloud-tier-manifest.jsonl')
+
+const args = process.argv.slice(2)
+const cmd = args.shift()
+const flag = (name, dflt) => { const i = args.indexOf(name); if (i < 0) return dflt; const v = args[i + 1]; args.splice(i, 2); return v }
+const has = name => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true }
+
+function rclone(...a) { return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }) }
+function rootOf(work) {
+  const w = path.resolve(work)
+  const root = roots.find(r => path.dirname(w).toLowerCase() === r.toLowerCase())
+  if (!root) throw new Error('not a work folder directly inside a media root: ' + work)
+  return root
+}
+function remoteDirOf(root) { return [cfg.prefix || 'FunLib', root[0].toUpperCase(), path.basename(root)].join('/') }
+function remotePath(work) { return cfg.remote + remoteDirOf(rootOf(work)) + '/' + path.basename(work) }
+function mountPath(work) { return path.join(cfg.mount, ...remoteDirOf(rootOf(work)).split('/'), path.basename(work)) }
+function pendingDir(work) { return path.join(path.parse(path.resolve(work)).root, '_funlib_cloud_pending') }
+function isLink(p) { try { return fs.lstatSync(p).isSymbolicLink() } catch (e) { return false } }
+function listFiles(dir, base = dir, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) listFiles(p, base, out)
+    else if (e.isFile()) out.push({ rel: path.relative(base, p), size: fs.statSync(p).size })
+  }
+  return out
+}
+function log(rec) { fs.appendFileSync(MANIFEST, JSON.stringify({ ...rec, at: new Date().toISOString() }) + '\n') }
+function manifest() {
+  const m = new Map()
+  if (fs.existsSync(MANIFEST)) for (const l of fs.readFileSync(MANIFEST, 'utf8').split('\n')) { if (l.trim()) { const r = JSON.parse(l); m.set(r.work.toLowerCase(), r) } }
+  return m
+}
+// The mount caches directory listings: refresh every level from the top, since
+// a first push creates the parent folders too.
+function vfsRefresh(work) {
+  if (!cfg.rcUrl) return
+  const parts = (remoteDirOf(rootOf(work)) + '/' + path.basename(work)).split('/')
+  for (let i = 0; i <= parts.length; i++) {
+    const dir = i ? ['dir=' + parts.slice(0, i).join('/')] : [] // no dir = the root
+    try { rclone('rc', 'vfs/refresh', ...dir, 'recursive=false', '--url', cfg.rcUrl) } catch (e) { /* mount without --rc */ }
+  }
+}
+function sameSizes(a, b, label) {
+  const want = new Map(listFiles(a).map(f => [f.rel.toLowerCase(), f.size]))
+  const got = new Map(listFiles(b).map(f => [f.rel.toLowerCase(), f.size]))
+  for (const [k, s] of want) if (got.get(k) !== s) throw new Error(`${label}: ${k} is ${got.get(k)} bytes, expected ${s}`)
+  return want.size
+}
+
+function probeVideo(p) {
+  try {
+    const j = JSON.parse(execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=bit_rate,duration,size', '-of', 'json', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    const s = (j.streams || [])[0] || {}, f = j.format || {}
+    const br = Number(f.bit_rate) || (Number(f.size) * 8 / Number(f.duration)) || 0
+    return { mbps: br / 1e6, w: s.width || 0, h: s.height || 0 }
+  } catch (e) { return null }
+}
+
+function plan() {
+  const max = Number(flag('--max-mbps', 30)), out = flag('--out', null)
+  const picks = []; let skipped = { vr: 0, bitrate: 0, unreadable: 0, linked: 0, noVideo: 0 }
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue
+    for (const e of fs.readdirSync(root, { withFileTypes: true })) {
+      const work = path.join(root, e.name)
+      if (e.name.toLowerCase() === TRASH) continue
+      if (e.isSymbolicLink()) { skipped.linked++; continue }
+      if (!e.isDirectory()) continue
+      const files = listFiles(work), videos = files.filter(f => VIDEO_RE.test(f.rel))
+      if (!videos.length) { skipped.noVideo++; continue }
+      let why = null, peak = 0
+      for (const v of videos) {
+        const p = probeVideo(path.join(work, v.rel))
+        if (!p) { why = 'unreadable'; break }
+        if ((p.w >= 3840 && p.w >= 2 * p.h - 10) || VR_RE.test(v.rel)) { why = 'vr'; break }
+        if (p.mbps >= max) { why = 'bitrate'; break }
+        peak = Math.max(peak, p.mbps)
+      }
+      if (why) { skipped[why]++; continue }
+      picks.push({ work, bytes: files.reduce((a, f) => a + f.size, 0), peakMbps: +peak.toFixed(1) })
+    }
+  }
+  const gb = picks.reduce((a, p) => a + p.bytes, 0) / 1e9
+  console.log(`${picks.length} work folders, ${gb.toFixed(1)} GB under ${max} Mbps; skipped`, skipped)
+  if (out) fs.writeFileSync(out, JSON.stringify(picks, null, 1))
+}
+
+function push(works, dryRun) {
+  const done = manifest()
+  for (const work of works.map(w => path.resolve(w))) {
+    const t0 = Date.now()
+    try {
+      if (isLink(work)) { console.log('skip (already in the cloud):', work); continue }
+      if (!fs.statSync(work).isDirectory()) throw new Error('not a folder')
+      const rp = remotePath(work), mp = mountPath(work), pend = pendingDir(work)
+      const files = listFiles(work), bytes = files.reduce((a, f) => a + f.size, 0)
+      if (dryRun) { console.log(`would push ${(bytes / 1e6).toFixed(0)} MB  ${work} -> ${rp}`); continue }
+      // 1. upload and let the remote's MD5 vouch for every byte
+      rclone('copy', work, rp, '--transfers', '4')
+      rclone('check', work, rp, '--one-way')
+      // 2. the mounted drive must show the same files
+      vfsRefresh(work)
+      sameSizes(work, mp, 'mount')
+      // 3. a junction next to the root (never inside it, so a scan can't see a
+      //    second copy), checked, then two renames swap it in
+      fs.mkdirSync(pend, { recursive: true })
+      const id = Date.now().toString(36)
+      const link = path.join(pend, 'link-' + id), keep = path.join(pend, path.basename(work) + ' [' + id + ']')
+      fs.symlinkSync(mp, link, 'junction')
+      sameSizes(work, link, 'junction')
+      fs.renameSync(work, keep)
+      try { fs.renameSync(link, work) } catch (e) { fs.renameSync(keep, work); throw e }
+      log({ work, state: 'pushed', remote: rp, mount: mp, local: keep, files: files.length, bytes })
+      console.log(`pushed ${(bytes / 1e6).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s  ${work}`)
+    } catch (e) {
+      console.log('FAILED', work, '-', (e.stderr || e.message || String(e)).toString().trim().split('\n').pop())
+    }
+  }
+}
+
+function commit(works) {
+  const m = manifest()
+  const targets = works.length ? works.map(w => m.get(path.resolve(w).toLowerCase())).filter(Boolean) : [...m.values()]
+  for (const r of targets) {
+    if (r.state !== 'pushed' || !r.local || !fs.existsSync(r.local)) continue
+    try {
+      if (!isLink(r.work)) throw new Error('work folder is not a cloud link any more')
+      sameSizes(r.local, r.work, 'cloud copy')
+      fs.rmSync(r.local, { recursive: true, force: true })
+      log({ ...r, state: 'committed', local: null })
+      console.log(`committed (local copy deleted, ${(r.bytes / 1e6).toFixed(0)} MB freed)  ${r.work}`)
+    } catch (e) { console.log('NOT committed', r.work, '-', e.message) }
+  }
+}
+
+function pull(works, purge) {
+  const m = manifest()
+  for (const work of works.map(w => path.resolve(w))) {
+    try {
+      const r = m.get(work.toLowerCase())
+      if (!isLink(work) || !r) throw new Error('not a cloud-tier work folder')
+      const pend = pendingDir(work), id = Date.now().toString(36)
+      const back = path.join(pend, 'pull-' + id), oldLink = path.join(pend, 'oldlink-' + id)
+      fs.mkdirSync(pend, { recursive: true })
+      if (r.local && fs.existsSync(r.local)) fs.renameSync(r.local, back) // never committed: the local copy is still here
+      else { rclone('copy', r.remote, back, '--transfers', '4'); rclone('check', back, r.remote, '--one-way') }
+      sameSizes(work, back, 'pulled copy')
+      fs.renameSync(work, oldLink)
+      try { fs.renameSync(back, work) } catch (e) { fs.renameSync(oldLink, work); throw e }
+      fs.rmdirSync(oldLink) // removes the junction only
+      if (purge) rclone('purge', r.remote)
+      log({ work, state: 'local', remote: purge ? null : r.remote, local: null })
+      console.log(`pulled back${purge ? ' (cloud copy deleted)' : ''}  ${work}`)
+    } catch (e) { console.log('FAILED', work, '-', (e.stderr || e.message).toString().trim().split('\n').pop()) }
+  }
+}
+
+function status() {
+  const m = manifest(); let n = 0, dead = 0, bytes = 0, pending = 0
+  for (const r of m.values()) {
+    if (r.state === 'local') continue
+    n++; bytes += r.bytes || 0
+    const ok = isLink(r.work) && fs.existsSync(r.work)
+    if (!ok) { dead++; console.log('UNREACHABLE', r.work) }
+    if (r.local && fs.existsSync(r.local)) pending++
+  }
+  console.log(`${n} work folders in the cloud (${(bytes / 1e9).toFixed(1)} GB), ${dead} unreachable, ${pending} still have a local copy (run commit)`)
+}
+
+if (cmd === 'plan') plan()
+else if (cmd === 'push') {
+  const dry = has('--dry-run'), planFile = flag('--plan', null), limit = Number(flag('--limit', 0))
+  let works = planFile ? JSON.parse(fs.readFileSync(planFile, 'utf8')).map(p => p.work) : args
+  if (limit) works = works.slice(0, limit)
+  push(works, dry)
+} else if (cmd === 'commit') commit(args)
+else if (cmd === 'pull') { const purge = has('--purge-remote'); pull(args, purge) }
+else if (cmd === 'status') status()
+else { console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 19).join('\n')); process.exit(1) }

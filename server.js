@@ -4289,7 +4289,7 @@ function serveTrashRestore(req, res) {
         await movePath(src, path.join(entry.root, rel))
         restored.push(rel)
       }
-      try { fs.rmSync(base, { recursive: true, force: true }) } catch (e) {} // leftovers (empty dirs)
+      await fs.promises.rm(base, { recursive: true, force: true }).catch(() => {}) // leftovers (empty dirs)
       appendDeletedLog(entry.folderIdx, { id: nanoid(12), ts: new Date().toISOString(), action: 'restore', ref: entry.id, paths: restored })
       console.log(`> Trash: restored ${restored.length} path(s) of "${entry.title}"`)
       res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
@@ -4324,8 +4324,10 @@ function serveTrashPurge(req, res) {
       let purged = 0
       for (const entry of targets) {
         const base = path.join(trashDirFor(entry.folderIdx), entry.stamp)
-        for (const rel of entry.paths) { try { fs.rmSync(path.join(base, rel), { recursive: true, force: true }) } catch (e) {} }
-        try { fs.rmSync(base, { recursive: true, force: true }) } catch (e) {}
+        // not fs.rmSync: on a path holding a full-width character such as "？" it
+        // silently does nothing or kills the process (Node 24, Windows)
+        for (const rel of entry.paths) await fs.promises.rm(path.join(base, rel), { recursive: true, force: true }).catch(() => {})
+        await fs.promises.rm(base, { recursive: true, force: true }).catch(() => {})
         appendDeletedLog(entry.folderIdx, { id: nanoid(12), ts: new Date().toISOString(), action: 'purge', ref: entry.id })
         purged++
       }

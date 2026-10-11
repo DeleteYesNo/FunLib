@@ -36,6 +36,10 @@ const cmd = args.shift()
 const flag = (name, dflt) => { const i = args.indexOf(name); if (i < 0) return dflt; const v = args[i + 1]; args.splice(i, 2); return v }
 const has = name => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true }
 
+// rclone's Windows local encoding reads a full-width "：" or "？" in a file
+// name as the ASCII character it stands in for — "directory not found", or a
+// remote name that no longer matches the local one. Local names go as they are.
+const LOCAL = ['--local-encoding', 'None']
 function rclone(...a) { return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }) }
 function rootOf(work) {
   const w = path.resolve(work)
@@ -55,6 +59,18 @@ function listFiles(dir, base = dir, out = []) {
     else if (e.isFile()) out.push({ rel: path.relative(base, p), size: fs.statSync(p).size })
   }
   return out
+}
+// fs.rmSync({ recursive }) silently does nothing, or kills the process, on a
+// path holding a full-width character such as "？" (Node 24, Windows), so
+// delete by hand and check the folder is really gone.
+function removeTree(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) removeTree(p)
+    else fs.unlinkSync(p)
+  }
+  fs.rmdirSync(dir)
+  if (fs.existsSync(dir)) throw new Error('could not delete ' + dir)
 }
 function log(rec) { fs.appendFileSync(MANIFEST, JSON.stringify({ ...rec, at: new Date().toISOString() }) + '\n') }
 function manifest() {
@@ -140,8 +156,8 @@ function push(works, dryRun, minAgeHours) {
       const files = listFiles(work), bytes = files.reduce((a, f) => a + f.size, 0)
       if (dryRun) { console.log(`would push ${(bytes / 1e6).toFixed(0)} MB  ${work} -> ${rp}`); continue }
       // 1. upload and let the remote's MD5 vouch for every byte
-      rclone('copy', work, rp, '--transfers', '4')
-      rclone('check', work, rp, '--one-way')
+      rclone('copy', work, rp, '--transfers', '4', ...LOCAL)
+      rclone('check', work, rp, '--one-way', ...LOCAL)
       // 2. the mounted drive must show the same files
       vfsRefresh(work)
       sameSizes(work, mp, 'mount')
@@ -156,7 +172,7 @@ function push(works, dryRun, minAgeHours) {
       try { fs.renameSync(link, work) } catch (e) { fs.renameSync(keep, work); throw e }
       // A file written into the folder between the upload and the swap is only
       // in the local copy now: send it up as well (copy skips what is there).
-      rclone('copy', keep, rp, '--transfers', '4')
+      rclone('copy', keep, rp, '--transfers', '4', ...LOCAL)
       vfsRefresh(work)
       sameSizes(keep, work, 'cloud after swap')
       log({ work, state: 'pushed', remote: rp, mount: mp, local: keep, files: files.length, bytes })
@@ -175,7 +191,7 @@ function commit(works) {
     try {
       if (!isLink(r.work)) throw new Error('work folder is not a cloud link any more')
       sameSizes(r.local, r.work, 'cloud copy')
-      fs.rmSync(r.local, { recursive: true, force: true })
+      removeTree(r.local)
       log({ ...r, state: 'committed', local: null })
       console.log(`committed (local copy deleted, ${(r.bytes / 1e6).toFixed(0)} MB freed)  ${r.work}`)
     } catch (e) { console.log('NOT committed', r.work, '-', e.message) }
@@ -193,9 +209,16 @@ function pull(works, purge) {
       fs.mkdirSync(pend, { recursive: true })
       // Never committed: the local copy is still here, but FunPairDL may have
       // added scripts to the cloud folder since — bring those down first.
+      // Copied through the mounted drive (the junction itself), which shows
+      // the files under their local names whichever way the remote stored
+      // them (works pushed before LOCAL hold "：" as an ASCII ":" there).
       if (r.local && fs.existsSync(r.local)) fs.renameSync(r.local, back)
-      rclone('copy', r.remote, back, '--transfers', '4')
-      rclone('check', r.remote, back, '--one-way')
+      for (const f of listFiles(work)) {
+        const dst = path.join(back, f.rel)
+        if (fs.existsSync(dst) && fs.statSync(dst).size === f.size) continue
+        fs.mkdirSync(path.dirname(dst), { recursive: true })
+        fs.copyFileSync(path.join(work, f.rel), dst)
+      }
       sameSizes(work, back, 'pulled copy')
       fs.renameSync(work, oldLink)
       try { fs.renameSync(back, work) } catch (e) { fs.renameSync(oldLink, work); throw e }

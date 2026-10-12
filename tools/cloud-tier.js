@@ -193,7 +193,11 @@ function pushBatch(works, dryRun, minAgeHours, opts, sum) {
   }
   if (!ready.length) return
   // 2. the mount learns about the whole batch with one refresh of the parents
-  try { vfsRefresh(ready[0].work) } catch (e) { for (const w of ready) fail(w.work, e); return }
+  //    (once per media root: a batch can run from the end of one into the next)
+  try {
+    const firstOfRoot = new Map(ready.map(w => [rootOf(w.work).toLowerCase(), w.work]))
+    for (const work of firstOfRoot.values()) vfsRefresh(work)
+  } catch (e) { for (const w of ready) fail(w.work, e); return }
   for (const { work, t0, files, bytes, rp, mp, pend } of ready) {
     try {
       vfsRefresh(work, false)
@@ -328,7 +332,9 @@ function status() {
   console.log(`${n} work folders in the cloud (${(bytes / 1e9).toFixed(1)} GB), ${dead} unreachable, ${pending} still have a local copy (run commit)`)
 }
 
-if (cmd === 'ls-json') console.log(JSON.stringify(listFiles(path.resolve(args[0]))))
+if (cmd === 'ls-json') {
+  try { console.log(JSON.stringify(listFiles(path.resolve(args[0])))) } catch (e) { console.error(e.code || e.message); process.exit(1) }
+}
 else if (cmd === 'plan') plan()
 else if (cmd === 'push') {
   const dry = has('--dry-run'), planFile = flag('--plan', null), limit = Number(flag('--limit', 0))

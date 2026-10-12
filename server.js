@@ -2309,13 +2309,12 @@ async function collectAllFilesAsync(dir, collected, walkState) {
       let isDir = entry.isDirectory()
       if (!isDir && entry.isSymbolicLink()) {
         // A junction/symlink — a work folder moved to the cloud tier points
-        // into the cloud drive. Follow it; a dead one (drive not mounted) is
-        // skipped, and cleanup leaves the rows behind it alone.
-        try {
-          const st = await fs.promises.stat(fullPath)
-          if (st.isDirectory()) isDir = true
-          else if (!st.isFile()) continue
-        } catch (e) { walkState.deadLinks = (walkState.deadLinks || 0) + 1; continue }
+        // into the cloud drive. Its rows were made while it was local and
+        // tools/cloud-tier.js is all that changes it, so a scan does not go
+        // in: listing it means a round trip to the cloud for every folder,
+        // and with a cold mount cache that held the server up for minutes.
+        walkState.links = (walkState.links || 0) + 1
+        continue
       }
       if (isDir) {
         if (entry.name.toLowerCase() === TRASH_DIR_NAME) continue // deleted works live here
@@ -2804,6 +2803,28 @@ function mediaUrlFolderIdx(url) {
   return m ? parseInt(m[1], 10) : 0
 }
 
+// True when absPath sits behind any junction/symlink under root — a cloud-tier
+// work folder. Only lstat on the local side, so it never waits on the cloud.
+// cache: Map(lowercased dir -> isLink).
+function behindLink(absPath, root, cache) {
+  const top = path.resolve(root).toLowerCase()
+  let dir = path.dirname(path.resolve(absPath))
+  while (dir.toLowerCase().startsWith(top + path.sep)) {
+    const key = dir.toLowerCase()
+    let link = cache.get(key)
+    if (link === undefined) {
+      link = false
+      try { link = fs.lstatSync(dir).isSymbolicLink() } catch (e) {}
+      cache.set(key, link)
+    }
+    if (link) return true
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return false
+}
+
 // True when absPath sits behind a junction/symlink that points nowhere right
 // now — a cloud-tier work folder while the cloud drive is not mounted. Its
 // files are unavailable, not deleted. cache: Map(lowercased dir -> dead).
@@ -2839,8 +2860,8 @@ async function cleanupMissingVideos(onlyFolder) {
     // An unmounted drive is not a deleted library: leave its rows alone.
     const rootPresent = MEDIA_DIRS.map(d => fs.existsSync(d))
     // Same for a cloud-tier work folder whose drive is not mounted right now.
-    const linkCache = new Map()
-    let unavailable = 0
+    const linkCache = new Map(), cloudLinks = new Map()
+    let unavailable = 0, inCloud = 0
     const markMissing = (row, rowIdx) => {
       const url = firstMediaUrl(row, 'videoLinks') || firstMediaUrl(row, 'funscriptLinks')
       const abs = url && resolveMediaPath(decodeURIComponent(url.replace(/^\/media\//, '')))
@@ -2862,6 +2883,13 @@ async function cleanupMissingVideos(onlyFolder) {
           }
           if (rowIdx >= 0 && rowIdx < MEDIA_DIRS.length && !rootPresent[rowIdx]) continue
           if (onlyIdx >= 0 && rowIdx !== onlyIdx) continue
+          // A cloud-tier work: checking its files waits on the cloud drive
+          // (minutes for the whole library on a cold mount). cloud-tier.js
+          // keeps those; a trashed one is no longer behind a link and is
+          // checked as usual.
+          const firstUrl = firstMediaUrl(row, 'videoLinks') || firstMediaUrl(row, 'funscriptLinks')
+          const firstAbs = firstUrl && resolveMediaPath(decodeURIComponent(firstUrl.replace(/^\/media\//, '')))
+          if (firstAbs && rowIdx >= 0 && behindLink(firstAbs, MEDIA_DIRS[rowIdx], cloudLinks)) { inCloud++; continue }
 
           // Script-only entry: no video URLs, check funscript files instead
           if (urls.length === 0) {
@@ -2911,6 +2939,7 @@ async function cleanupMissingVideos(onlyFolder) {
     }
 
     if (unavailable) console.log(`> Cleanup: kept ${unavailable} entries behind an unreachable cloud-tier link`)
+    if (inCloud) console.log(`> Cleanup: skipped ${inCloud} cloud-tier entries (cloud-tier.js keeps those)`)
     if (toDelete.length > 0) {
       const deleteStmt = db.prepare('DELETE FROM videos WHERE id = ?')
       const deleteTx = db.transaction((ids) => {
@@ -3917,14 +3946,19 @@ async function applyLibraryMetadata(opts) {
     const rows = db.prepare("SELECT id, threadURL, threadID, threadName, threadTags, threadPostDate, threadCategory, threadOPName, videoLinks, funscriptLinks, axisCount, sourceURL, workKey, variantLabel, isPrimary, inheritAxes, postedBy, postedByURL, variantAuthor FROM videos WHERE threadURL LIKE 'local://%'").all()
     const sidecarCache = new Map()
     const stmtCache = new Map()
-    let updated = 0, withSidecar = 0, rowCount = 0
+    let updated = 0, withSidecar = 0, rowCount = 0, inCloud = 0
+    const cloudLinks = new Map()
 
-    // Pass 1: locate every row, read its sidecar, compute its work group
+    // Pass 1: locate every row, read its sidecar, compute its work group.
+    // Rows of cloud-tier works are left as they are: their metadata was set
+    // while they were local, and reading every funlib.json through the cloud
+    // drive held the server up for minutes on a cold mount.
     const info = new Map() // id -> { row, dir, sidecar, grp, folderIdx }
     const groups = new Map() // workKey -> [id]
     for (const row of rows) {
       if (++rowCount % 50 === 0) await yieldToEventLoop()
       const loc = rowMediaDir(row)
+      if (loc && !(opts && opts.includeCloud) && behindLink(path.join(loc.dir, SIDECAR_NAME), MEDIA_DIRS[loc.folderIdx], cloudLinks)) { inCloud++; continue }
       let sidecar = null
       if (loc) {
         if (!sidecarCache.has(loc.dir)) sidecarCache.set(loc.dir, readSidecar(loc.dir))
@@ -3989,6 +4023,7 @@ async function applyLibraryMetadata(opts) {
     for (const row of rows) {
       if (++rowCount % 50 === 0) await yieldToEventLoop()
       const i = info.get(row.id)
+      if (!i) continue // a cloud-tier row, skipped in pass 1
       const g = decided.get(row.id) || { workKey: '', isPrimary: 1, variantLabel: '', inheritAxes: 1, variantAuthor: '' }
       const changed = computeRowMetadata(row, i.sidecar, g)
       if (changed) batch.push({ id: row.id, changed })

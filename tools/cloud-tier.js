@@ -41,6 +41,12 @@ const has = name => { const i = args.indexOf(name); if (i < 0) return false; arg
 // remote name that no longer matches the local one. Local names go as they are.
 const LOCAL = ['--local-encoding', 'None']
 function rclone(...a) { return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }) }
+// An upload can stall on the remote for hours with no error (2026-10-11: four
+// copies sat 18 h). Give it ten minutes plus 1 MB/s for its bytes, then kill
+// it; the work fails, stays local and goes again on the next run.
+function rcloneFor(bytes, ...a) {
+  return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: 600e3 + bytes / 1e3 })
+}
 function rootOf(work) {
   const w = path.resolve(work)
   const root = roots.find(r => path.dirname(w).toLowerCase() === r.toLowerCase())
@@ -156,8 +162,8 @@ function push(works, dryRun, minAgeHours) {
       const files = listFiles(work), bytes = files.reduce((a, f) => a + f.size, 0)
       if (dryRun) { console.log(`would push ${(bytes / 1e6).toFixed(0)} MB  ${work} -> ${rp}`); continue }
       // 1. upload and let the remote's MD5 vouch for every byte
-      rclone('copy', work, rp, '--transfers', '4', ...LOCAL)
-      rclone('check', work, rp, '--one-way', ...LOCAL)
+      rcloneFor(bytes, 'copy', work, rp, '--transfers', '4', ...LOCAL)
+      rcloneFor(bytes, 'check', work, rp, '--one-way', ...LOCAL)
       // 2. the mounted drive must show the same files
       vfsRefresh(work)
       sameSizes(work, mp, 'mount')
@@ -172,7 +178,7 @@ function push(works, dryRun, minAgeHours) {
       try { fs.renameSync(link, work) } catch (e) { fs.renameSync(keep, work); throw e }
       // A file written into the folder between the upload and the swap is only
       // in the local copy now: send it up as well (copy skips what is there).
-      rclone('copy', keep, rp, '--transfers', '4', ...LOCAL)
+      rcloneFor(bytes, 'copy', keep, rp, '--transfers', '4', ...LOCAL)
       vfsRefresh(work)
       sameSizes(keep, work, 'cloud after swap')
       log({ work, state: 'pushed', remote: rp, mount: mp, local: keep, files: files.length, bytes })

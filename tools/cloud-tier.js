@@ -45,7 +45,7 @@ function rclone(...a) { return execFileSync(cfg.rclone, a, { encoding: 'utf8', s
 // copies sat 18 h). Give it ten minutes plus 1 MB/s for its bytes, then kill
 // it; the work fails, stays local and goes again on the next run.
 function rcloneFor(bytes, ...a) {
-  return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: 600e3 + bytes / 1e3 })
+  return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: Math.round(600e3 + bytes / 1e3) })
 }
 function rootOf(work) {
   const w = path.resolve(work)

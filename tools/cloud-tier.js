@@ -43,10 +43,11 @@ const has = name => { const i = args.indexOf(name); if (i < 0) return false; arg
 const LOCAL = ['--local-encoding', 'None']
 function rclone(...a) { return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }) }
 // An upload can stall on the remote for hours with no error (2026-10-11: four
-// copies sat 18 h). Give it ten minutes plus 1 MB/s for its bytes, then kill
+// copies sat 18 h). Give it ten minutes plus 2 MB/s for its bytes (the scheduled push is
+// limited to 3 MB/s a shard by day; big uploads tend to hang near the end), then kill
 // it; the work fails, stays local and goes again on the next run.
 function rcloneFor(bytes, ...a) {
-  return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: Math.round(600e3 + bytes / 1e3) })
+  return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: Math.round(600e3 + bytes / 2e3) })
 }
 // rc calls and listings through the mount get a limit too: a stuck mount
 // otherwise holds the push (and its half-done swap) forever.

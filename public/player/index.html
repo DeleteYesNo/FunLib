@@ -1250,19 +1250,27 @@ function slewLimit(actions, maxVelPerSec) {
   }
   return out;
 }
-const donorFileCache = {};          // url -> parsed JSON | null (per session)
+const donorFileCache = {};          // url -> Promise<parsed JSON | null> (per session)
+// One fetch per donor file per session, shared by the prefetch of the next
+// queue item and the synthesis that later needs it.
+function fetchDonorFile(url) {
+  if (!(url in donorFileCache)) {
+    donorFileCache[url] = fetch(url).then(resp => resp.ok ? resp.json() : null).catch(() => null);
+  }
+  return donorFileCache[url];
+}
 const AXIS_ID_SET = new Set(AXES.map(a => a.id));
 
 // Fetch one donor's funscriptLinks and return its drivable non-L0 axes.
 async function fetchDonorAxes(fLinks) {
   const axesMap = {}; // axisId -> sorted actions[]
-  for (const [label, url] of Object.entries(fLinks || {})) {
-    let data = donorFileCache[url];
-    if (data === undefined) {
-      try { const resp = await fetch(url); data = resp.ok ? await resp.json() : null; }
-      catch (e) { data = null; }
-      donorFileCache[url] = data;
-    }
+  // All of the donor's files at once: about half of the multi-axis works
+  // live on the cloud drive, where each file is a round trip of its own.
+  const entries = Object.entries(fLinks || {});
+  const files = await Promise.all(entries.map(([, url]) => fetchDonorFile(url)));
+  for (let fi = 0; fi < entries.length; fi++) {
+    const [label, url] = entries[fi];
+    const data = files[fi];
     if (!data) continue;
     const primary = labelToAxisId(label) || detectAxisFromFilename(url) || (label === 'Default' ? 'L0' : null);
     if (primary && data.actions && data.actions.length > 0 && !axesMap[primary]) {
@@ -2070,6 +2078,10 @@ let prefetchedUrl = null;
 function prefetchNextQueueItem() {
   if (!isQueueMode || currentQueueIndex < 0) return;
   const next = queue[currentQueueIndex + 1];
+  // Random multi-axis reads the next item's donor scripts before it can
+  // start; fetch them now so the switch does not wait on the cloud drive.
+  const pool = next && resolveBorrowPool(next);
+  if (pool) for (const fl of pool) fetchDonorAxes(fl).catch(() => {});
   const url = next && next.videoUrl;
   if (!url || url === prefetchedUrl || !/^\/media\//.test(url)) return;
   prefetchedUrl = url;

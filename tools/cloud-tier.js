@@ -2,7 +2,8 @@
 //
 //   node tools/cloud-tier.js status
 //   node tools/cloud-tier.js plan [--max-mbps 30] [--out plan.json]
-//   node tools/cloud-tier.js push <work folder>... | --plan plan.json [--limit N] [--shard i/n] [--min-age-hours 24] [--dry-run]
+//   node tools/cloud-tier.js push <work folder>... | --plan plan.json [--limit N] [--shard i/n] [--min-age-hours 24]
+//                                 [--batch 8] [--bwlimit "09:00,3M 01:00,6M"] [--dry-run]
 //   node tools/cloud-tier.js commit [<work folder>...]      (delete the local copies kept by push)
 //   node tools/cloud-tier.js pull <work folder>... [--purge-remote]
 //
@@ -47,6 +48,14 @@ function rclone(...a) { return execFileSync(cfg.rclone, a, { encoding: 'utf8', s
 function rcloneFor(bytes, ...a) {
   return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: Math.round(600e3 + bytes / 1e3) })
 }
+// rc calls and listings through the mount get a limit too: a stuck mount
+// otherwise holds the push (and its half-done swap) forever.
+function rc(...a) { return execFileSync(cfg.rclone, ['rc', ...a, '--url', cfg.rcUrl], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 180e3 }) }
+function listFilesBounded(dir) {
+  const out = execFileSync(process.execPath, [__filename, 'ls-json', dir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26, timeout: 300e3 })
+  return JSON.parse(out)
+}
+const say = (...a) => console.log(new Date().toLocaleString('sv-SE'), ...a)
 function rootOf(work) {
   const w = path.resolve(work)
   const root = roots.find(r => path.dirname(w).toLowerCase() === r.toLowerCase())
@@ -85,18 +94,24 @@ function manifest() {
   return m
 }
 // The mount caches directory listings: refresh every level from the top, since
-// a first push creates the parent folders too.
-function vfsRefresh(work) {
+// a first push creates the parent folders too. Listing the root's folder takes
+// ~12 s with 2,800 works in it and holds up every lookup in it meanwhile, so
+// push refreshes the parents once per batch and then only the work's own folder.
+function vfsRefresh(work, parents = true) {
   if (!cfg.rcUrl) return
   const parts = (remoteDirOf(rootOf(work)) + '/' + path.basename(work)).split('/')
-  for (let i = 0; i <= parts.length; i++) {
+  for (let i = parents ? 0 : parts.length; i <= parts.length; i++) {
     const dir = i ? ['dir=' + parts.slice(0, i).join('/')] : [] // no dir = the root
-    try { rclone('rc', 'vfs/refresh', ...dir, 'recursive=false', '--url', cfg.rcUrl) } catch (e) { /* mount without --rc */ }
+    try { rc('vfs/refresh', ...dir, 'recursive=false') } catch (e) { if (e.code === 'ETIMEDOUT') throw new Error('mount refresh timed out') }
   }
 }
+// b is on the mount (or behind a junction into it): listed in a child process
+// with a time limit.
 function sameSizes(a, b, label) {
   const want = new Map(listFiles(a).map(f => [f.rel.toLowerCase(), f.size]))
-  const got = new Map(listFiles(b).map(f => [f.rel.toLowerCase(), f.size]))
+  let listed
+  try { listed = listFilesBounded(b) } catch (e) { throw new Error(label + ': ' + (e.code === 'ETIMEDOUT' ? 'listing timed out' : String(e.stderr || e.message).trim().split('\n').pop())) }
+  const got = new Map(listed.map(f => [f.rel.toLowerCase(), f.size]))
   for (const [k, s] of want) if (got.get(k) !== s) throw new Error(`${label}: ${k} is ${got.get(k)} bytes, expected ${s}`)
   return want.size
 }
@@ -148,26 +163,43 @@ function newestMtime(dir) {
   return t
 }
 
-function push(works, dryRun, minAgeHours) {
-  for (const work of works.map(w => path.resolve(w))) {
-    const t0 = Date.now()
+function push(works, dryRun, minAgeHours, opts = {}) {
+  const sum = { pushed: 0, failed: 0, inCloud: 0, recent: 0 }
+  const batch = Math.max(1, opts.batch || 8)
+  for (let i = 0; i < works.length; i += batch) pushBatch(works.slice(i, i + batch).map(w => path.resolve(w)), dryRun, minAgeHours, opts, sum)
+  say(`done: ${sum.pushed} pushed, ${sum.failed} failed, ${sum.inCloud} already in the cloud, ${sum.recent} changed recently`)
+}
+
+function pushBatch(works, dryRun, minAgeHours, opts, sum) {
+  const BW = opts.bwlimit ? ['--bwlimit', opts.bwlimit] : []
+  const fail = (work, e) => { sum.failed++; say('FAILED', work, '-', e.code === 'ETIMEDOUT' ? 'rclone timed out' : (e.stderr || e.message || String(e)).toString().trim().split('\n').pop()) }
+  // 1. upload each, and let the remote's MD5 vouch for every byte
+  const ready = []
+  for (const work of works) {
     try {
-      if (isLink(work)) { console.log('skip (already in the cloud):', work); continue }
+      if (isLink(work)) { sum.inCloud++; continue }
       if (!fs.statSync(work).isDirectory()) throw new Error('not a folder')
       // A folder FunPairDL wrote to recently may still be getting files (and
       // is likely to be watched soon): leave it local for now.
       const ageH = (Date.now() - newestMtime(work)) / 3600e3
-      if (ageH < minAgeHours) { console.log(`skip (changed ${ageH.toFixed(1)} h ago):`, work); continue }
-      const rp = remotePath(work), mp = mountPath(work), pend = pendingDir(work)
+      if (ageH < minAgeHours) { sum.recent++; say(`skip (changed ${ageH.toFixed(1)} h ago):`, work); continue }
       const files = listFiles(work), bytes = files.reduce((a, f) => a + f.size, 0)
-      if (dryRun) { console.log(`would push ${(bytes / 1e6).toFixed(0)} MB  ${work} -> ${rp}`); continue }
-      // 1. upload and let the remote's MD5 vouch for every byte
-      rcloneFor(bytes, 'copy', work, rp, '--transfers', '4', ...LOCAL)
-      rcloneFor(bytes, 'check', work, rp, '--one-way', ...LOCAL)
-      // 2. the mounted drive must show the same files
-      vfsRefresh(work)
+      const w = { work, t0: Date.now(), files, bytes, rp: remotePath(work), mp: mountPath(work), pend: pendingDir(work) }
+      if (dryRun) { say(`would push ${(bytes / 1e6).toFixed(0)} MB  ${work} -> ${w.rp}`); continue }
+      rcloneFor(bytes, 'copy', work, w.rp, '--transfers', '4', ...BW, ...LOCAL)
+      rcloneFor(bytes, 'check', work, w.rp, '--one-way', ...LOCAL)
+      ready.push(w)
+    } catch (e) { fail(work, e) }
+  }
+  if (!ready.length) return
+  // 2. the mount learns about the whole batch with one refresh of the parents
+  try { vfsRefresh(ready[0].work) } catch (e) { for (const w of ready) fail(w.work, e); return }
+  for (const { work, t0, files, bytes, rp, mp, pend } of ready) {
+    try {
+      vfsRefresh(work, false)
+      // 3. the mounted drive must show the same files
       sameSizes(work, mp, 'mount')
-      // 3. a junction next to the root (never inside it, so a scan can't see a
+      // 4. a junction next to the root (never inside it, so a scan can't see a
       //    second copy), checked, then two renames swap it in
       fs.mkdirSync(pend, { recursive: true })
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6) // shards run side by side
@@ -176,17 +208,65 @@ function push(works, dryRun, minAgeHours) {
       sameSizes(work, link, 'junction')
       fs.renameSync(work, keep)
       try { fs.renameSync(link, work) } catch (e) { fs.renameSync(keep, work); throw e }
+      // From here until log() the work is only half recorded; a push killed
+      // in between is finished or undone by recoverOrphans() on the next run.
       // A file written into the folder between the upload and the swap is only
       // in the local copy now: send it up as well (copy skips what is there).
-      rcloneFor(bytes, 'copy', keep, rp, '--transfers', '4', ...LOCAL)
-      vfsRefresh(work)
+      rcloneFor(bytes, 'copy', keep, rp, '--transfers', '4', ...BW, ...LOCAL)
+      vfsRefresh(work, false)
       sameSizes(keep, work, 'cloud after swap')
       log({ work, state: 'pushed', remote: rp, mount: mp, local: keep, files: files.length, bytes })
-      console.log(`pushed ${(bytes / 1e6).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s  ${work}`)
-    } catch (e) {
-      console.log('FAILED', work, '-', (e.stderr || e.message || String(e)).toString().trim().split('\n').pop())
-    }
+      sum.pushed++
+      say(`pushed ${(bytes / 1e6).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s  ${work}`)
+    } catch (e) { fail(work, e) }
   }
+}
+
+// A push killed between the swap and its manifest line leaves a local copy in
+// _funlib_cloud_pending that no record points to (and maybe a stray link-*).
+// Finish it when the cloud side checks out, else put the folder back. Only
+// copies older than two hours: a running shard may be in the middle of one.
+function recoverOrphans() {
+  const lock = path.join(DATA_DIR, 'cloud-tier-recover.lock')
+  try { if (Date.now() - fs.statSync(lock).mtimeMs > 30 * 60e3) fs.unlinkSync(lock) } catch (e) {}
+  let fd
+  try { fd = fs.openSync(lock, 'wx') } catch (e) { return }
+  try {
+    const known = new Set([...manifest().values()].filter(r => r.local).map(r => r.local.toLowerCase()))
+    const old = id => { const t = parseInt(id.slice(0, -4), 36); return t > 0 && Date.now() - t > 2 * 3600e3 }
+    for (const drive of new Set(roots.map(r => path.parse(r).root))) {
+      const pend = path.join(drive, '_funlib_cloud_pending')
+      if (!fs.existsSync(pend)) continue
+      for (const name of fs.readdirSync(pend)) {
+        const p = path.join(pend, name)
+        let m = /^link-([0-9a-z]+)$/.exec(name)
+        if (m) { if (old(m[1]) && isLink(p)) { fs.rmdirSync(p); say('RECOVERED (stray junction removed)', p) } continue }
+        m = /^(.*) \[([0-9a-z]+)\]$/.exec(name)
+        if (!m || !old(m[2]) || known.has(p.toLowerCase())) continue
+        const root = roots.find(r => path.parse(r).root === drive && (isLink(path.join(r, m[1])) || !fs.existsSync(path.join(r, m[1]))))
+        const work = root && path.join(root, m[1])
+        try {
+          if (!work) throw new Error('its work folder exists as a normal folder again')
+          if (isLink(work)) {
+            try {
+              const files = listFiles(p), bytes = files.reduce((a, f) => a + f.size, 0)
+              rcloneFor(bytes, 'copy', p, remotePath(work), '--transfers', '4', ...LOCAL)
+              vfsRefresh(work, false)
+              sameSizes(p, work, 'recovered')
+              log({ work, state: 'pushed', remote: remotePath(work), mount: mountPath(work), local: p, files: files.length, bytes, recovered: true })
+              say('RECOVERED (push finished)', work)
+              continue
+            } catch (e) {
+              fs.rmdirSync(work) // the junction only
+              say('RECOVERED (cloud copy did not check out: ' + e.message + ')', work)
+            }
+          }
+          fs.renameSync(p, work)
+          say('RECOVERED (back to local)', work)
+        } catch (e) { say('ORPHAN needs a look:', p, '-', e.message) }
+      }
+    }
+  } finally { fs.closeSync(fd); fs.unlinkSync(lock) }
 }
 
 function commit(works) {
@@ -248,17 +328,20 @@ function status() {
   console.log(`${n} work folders in the cloud (${(bytes / 1e9).toFixed(1)} GB), ${dead} unreachable, ${pending} still have a local copy (run commit)`)
 }
 
-if (cmd === 'plan') plan()
+if (cmd === 'ls-json') console.log(JSON.stringify(listFiles(path.resolve(args[0]))))
+else if (cmd === 'plan') plan()
 else if (cmd === 'push') {
   const dry = has('--dry-run'), planFile = flag('--plan', null), limit = Number(flag('--limit', 0))
   const minAge = Number(flag('--min-age-hours', 24))
+  const opts = { batch: Number(flag('--batch', 8)), bwlimit: flag('--bwlimit', null) }
   // --shard i/n: this process takes every n-th work, so n processes can push
   // side by side (each work has ~20-30 s of fixed checking overhead).
   const shard = /^(\d+)\/(\d+)$/.exec(flag('--shard', '0/1'))
   let works = planFile ? JSON.parse(fs.readFileSync(planFile, 'utf8')).map(p => p.work) : args
   if (limit) works = works.slice(0, limit)
   works = works.filter((w, i) => i % Number(shard[2]) === Number(shard[1]))
-  push(works, dry, minAge)
+  if (!dry) recoverOrphans()
+  push(works, dry, minAge, opts)
 } else if (cmd === 'commit') commit(args)
 else if (cmd === 'pull') { const purge = has('--purge-remote'); pull(args, purge) }
 else if (cmd === 'status') status()

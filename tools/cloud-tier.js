@@ -6,6 +6,7 @@
 //                                 [--batch 8] [--bwlimit "09:00,3M 01:00,6M"] [--dry-run]
 //   node tools/cloud-tier.js commit [<work folder>...]      (delete the local copies kept by push)
 //   node tools/cloud-tier.js pull <work folder>... [--purge-remote]
+//   node tools/cloud-tier.js index [--rebuild]                (<media root>\.funlib-cloud.json)
 //
 // A pushed work folder is uploaded with rclone, checked (MD5 on the remote),
 // read back through the mounted cloud drive, and then replaced by a directory
@@ -22,7 +23,10 @@ const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')
 
-const DATA_DIR = process.env.ERODECK_DATA_DIR ? path.resolve(process.env.ERODECK_DATA_DIR) : path.join(__dirname, '..', 'data')
+const args = process.argv.slice(2)
+// --data-dir first: the pull command in the cloud index names its data folder
+const dataDirArg = args[0] === '--data-dir' ? (args.shift(), args.shift()) : null
+const DATA_DIR = path.resolve(dataDirArg || process.env.ERODECK_DATA_DIR || path.join(__dirname, '..', 'data'))
 const FFPROBE = 'C:\\Program Files\\ffmpeg-7.0.2-essentials_build\\bin\\ffprobe.exe'
 const VIDEO_RE = /\.(mp4|mkv|webm|mov|avi|wmv|m4v|flv|ts)$/i
 const VR_RE = /(^|[^a-z])(vr|180|360|sbs|fisheye|_lr)([^a-z]|$)/i
@@ -32,7 +36,6 @@ const cfg = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'cloud-tier.json'), '
 const roots = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'folders.json'), 'utf8')).folders.map(r => path.resolve(r))
 const MANIFEST = path.join(DATA_DIR, 'cloud-tier-manifest.jsonl')
 
-const args = process.argv.slice(2)
 const cmd = args.shift()
 const flag = (name, dflt) => { const i = args.indexOf(name); if (i < 0) return dflt; const v = args[i + 1]; args.splice(i, 2); return v }
 const has = name => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true }
@@ -108,8 +111,8 @@ function vfsRefresh(work, parents = true) {
 }
 // b is on the mount (or behind a junction into it): listed in a child process
 // with a time limit.
-function sameSizes(a, b, label) {
-  const want = new Map(listFiles(a).map(f => [f.rel.toLowerCase(), f.size]))
+function sameSizes(a, b, label, skip = () => false) {
+  const want = new Map(listFiles(a).filter(f => !skip(f)).map(f => [f.rel.toLowerCase(), f.size]))
   let listed
   try { listed = listFilesBounded(b) } catch (e) { throw new Error(label + ': ' + (e.code === 'ETIMEDOUT' ? 'listing timed out' : String(e.stderr || e.message).trim().split('\n').pop())) }
   const got = new Map(listed.map(f => [f.rel.toLowerCase(), f.size]))
@@ -119,11 +122,94 @@ function sameSizes(a, b, label) {
 
 function probeVideo(p) {
   try {
-    const j = JSON.parse(execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=bit_rate,duration,size', '-of', 'json', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    const j = JSON.parse(execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=bit_rate,duration,size', '-of', 'json', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60e3 }))
     const s = (j.streams || [])[0] || {}, f = j.format || {}
     const br = Number(f.bit_rate) || (Number(f.size) * 8 / Number(f.duration)) || 0
-    return { mbps: br / 1e6, w: s.width || 0, h: s.height || 0 }
+    return { mbps: br / 1e6, w: s.width || 0, h: s.height || 0, duration: Number(f.duration) || 0 }
   } catch (e) { return null }
+}
+
+// <media root>\.funlib-cloud.json says what each cloud work holds (file
+// sizes, video lengths) and how to bring one back, for programs that must
+// not list the cloud drive: FunPairDL's "the library already has this
+// video" check, and its downloads, which pull a cloud work back before
+// writing into it (docs/library-layout.md). It is written from the local
+// copy, so it outlives `commit`.
+const INDEX_NAME = '.funlib-cloud.json'
+const sleepMs = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+// Push shards run side by side: one writer at a time per root.
+function withIndex(root, fn) {
+  const file = path.join(root, INDEX_NAME), lock = file + '.lock'
+  let fd
+  for (let i = 0; fd === undefined; i++) {
+    try { fd = fs.openSync(lock, 'wx') } catch (e) {
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 120e3) { fs.unlinkSync(lock); continue } } catch (e2) {}
+      if (i > 600) throw new Error('index locked: ' + lock)
+      sleepMs(100)
+    }
+  }
+  try {
+    let idx
+    try { idx = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (e) { idx = {} }
+    idx.works = idx.works || {}
+    const changed = fn(idx.works)
+    if (changed === false) return
+    idx.version = 1
+    // node + this script + its data folder + "pull" + <work folder>
+    idx.pull = [process.execPath, path.resolve(__filename), '--data-dir', DATA_DIR, 'pull']
+    const tmp = file + '.tmp-' + process.pid
+    fs.writeFileSync(tmp, JSON.stringify(idx))
+    fs.renameSync(tmp, file)
+  } finally { fs.closeSync(fd); fs.unlinkSync(lock) }
+}
+// What a work folder holds: its files ('/' separated, relative to it), the
+// videos with their length and frame size.
+function describe(dir, files = listFiles(dir)) {
+  return {
+    files: files.map(f => {
+      const e = { rel: f.rel.split(path.sep).join('/'), size: f.size }
+      if (VIDEO_RE.test(f.rel)) {
+        const v = probeVideo(path.join(dir, f.rel))
+        if (v) Object.assign(e, { duration: Math.round(v.duration * 1000) / 1000, w: v.w, h: v.h })
+      }
+      return e
+    }),
+  }
+}
+function indexSet(work, entry) {
+  withIndex(rootOf(work), works => { works[path.basename(work)] = entry })
+}
+function indexDrop(work) {
+  withIndex(rootOf(work), works => { if (!(path.basename(work) in works)) return false; delete works[path.basename(work)] })
+}
+// Every cloud work gets its entry (from its local copy while there is one,
+// else listed through the mount); works no longer in the cloud lose theirs.
+function index(rebuild) {
+  const recs = [...manifest().values()].filter(r => r.state !== 'local' && isLink(r.work))
+  for (const root of roots) {
+    const mine = recs.filter(r => rootOf(r.work).toLowerCase() === root.toLowerCase())
+    const want = new Set(mine.map(r => path.basename(r.work)))
+    let have = {}
+    withIndex(root, works => {
+      let n = 0
+      for (const k of Object.keys(works)) if (!want.has(k)) { delete works[k]; n++ }
+      have = { ...works }
+      if (n) say(`index: ${n} works no longer in the cloud dropped`, root)
+      return n > 0
+    })
+    const todo = mine.filter(r => rebuild || !have[path.basename(r.work)])
+    say(`index: ${todo.length} of ${mine.length} cloud works to describe in`, root)
+    const done = {}
+    const flush = () => { const d = { ...done }; for (const k in done) delete done[k]; if (Object.keys(d).length) withIndex(root, works => { Object.assign(works, d) }) }
+    todo.forEach((r, i) => {
+      try {
+        const local = r.local && fs.existsSync(r.local)
+        done[path.basename(r.work)] = local ? describe(r.local) : { files: listFilesBounded(r.work).map(f => ({ rel: f.rel.split(path.sep).join('/'), size: f.size })) }
+      } catch (e) { say('index FAILED', r.work, '-', e.message) }
+      if ((i + 1) % 100 === 0) { flush(); say(`index: ${i + 1}/${todo.length}`) }
+    })
+    flush()
+  }
 }
 
 function plan() {
@@ -221,6 +307,7 @@ function pushBatch(works, dryRun, minAgeHours, opts, sum) {
       vfsRefresh(work, false)
       sameSizes(keep, work, 'cloud after swap')
       log({ work, state: 'pushed', remote: rp, mount: mp, local: keep, files: files.length, bytes })
+      try { indexSet(work, describe(keep)) } catch (e) { say('index not updated (run index):', work, '-', e.message) }
       sum.pushed++
       say(`pushed ${(bytes / 1e6).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s  ${work}`)
     } catch (e) { fail(work, e) }
@@ -259,6 +346,7 @@ function recoverOrphans() {
               vfsRefresh(work, false)
               sameSizes(p, work, 'recovered')
               log({ work, state: 'pushed', remote: remotePath(work), mount: mountPath(work), local: p, files: files.length, bytes, recovered: true })
+              try { indexSet(work, describe(p)) } catch (e) { say('index not updated (run index):', work, '-', e.message) }
               say('RECOVERED (push finished)', work)
               continue
             } catch (e) {
@@ -306,16 +394,19 @@ function pull(works, purge) {
       if (r.local && fs.existsSync(r.local)) fs.renameSync(r.local, back)
       for (const f of listFiles(work)) {
         const dst = path.join(back, f.rel)
-        if (fs.existsSync(dst) && fs.statSync(dst).size === f.size) continue
+        // An empty file in the cloud next to a local one is a write that
+        // failed there (FunPairDL left funlib.json at 0 bytes): keep ours.
+        if (fs.existsSync(dst) && (fs.statSync(dst).size === f.size || f.size === 0)) continue
         fs.mkdirSync(path.dirname(dst), { recursive: true })
         fs.copyFileSync(path.join(work, f.rel), dst)
       }
-      sameSizes(work, back, 'pulled copy')
+      sameSizes(work, back, 'pulled copy', f => f.size === 0 && fs.existsSync(path.join(back, f.rel)))
       fs.renameSync(work, oldLink)
       try { fs.renameSync(back, work) } catch (e) { fs.renameSync(oldLink, work); throw e }
       fs.rmdirSync(oldLink) // removes the junction only
       if (purge) rclone('purge', r.remote)
       log({ work, state: 'local', remote: purge ? null : r.remote, local: null })
+      try { indexDrop(work) } catch (e) { console.log('index not updated (run index):', e.message) }
       console.log(`pulled back${purge ? ' (cloud copy deleted)' : ''}  ${work}`)
     } catch (e) { console.log('FAILED', work, '-', (e.stderr || e.message).toString().trim().split('\n').pop()) }
   }
@@ -351,5 +442,6 @@ else if (cmd === 'push') {
   push(works, dry, minAge, opts)
 } else if (cmd === 'commit') commit(args)
 else if (cmd === 'pull') { const purge = has('--purge-remote'); pull(args, purge) }
+else if (cmd === 'index') index(has('--rebuild'))
 else if (cmd === 'status') status()
-else { console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 19).join('\n')); process.exit(1) }
+else { console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 20).join('\n')); process.exit(1) }

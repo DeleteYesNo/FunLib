@@ -650,6 +650,12 @@ try {
     _migDb.exec("ALTER TABLE videos ADD COLUMN variantAuthor TEXT DEFAULT ''")
     console.log('> Migration: added postedBy / postedByURL / variantAuthor columns')
   }
+  // Sidecar v3: links in the post nothing downloads (paid / store pages),
+  // kept as the sidecar's other_links JSON array.
+  if (!cols.includes('otherLinks')) {
+    _migDb.exec("ALTER TABLE videos ADD COLUMN otherLinks TEXT DEFAULT ''")
+    console.log('> Migration: added otherLinks column')
+  }
   // Thumbnail failure memo (generateAllThumbnails): JSON {key, reason, count,
   // detail, at} for a video ffmpeg could not extract a frame from, so the
   // startup batch stops retrying the same corrupt file on every launch.
@@ -685,6 +691,7 @@ function serveVideoDetail(req, res, videoId) {
     try { result.videoLinks = JSON.parse(row.videoLinks || '{}') } catch (e) { result.videoLinks = {} }
     try { result.funscriptLinks = JSON.parse(row.funscriptLinks || '{}') } catch (e) { result.funscriptLinks = {} }
     try { result.threadTags = JSON.parse(row.threadTags || '[]') } catch (e) { result.threadTags = [] }
+    result.otherLinks = parseOtherLinks(row.otherLinks)
 
     res.writeHead(200, {
       'Content-Type': 'application/json',
@@ -910,8 +917,31 @@ const VIDEO_SLIM_COLUMNS = 'id, threadName, thumbnailUrl, videoLinks, funscriptL
 
 const VIDEO_SORT_FIELDS = ['dateAdded', 'title', 'datePosted', 'favorites', 'duration', 'random']
 
+// otherLinks column (JSON text) -> [{url, label?, note?, host?}]
+function parseOtherLinks(text) {
+  if (!text) return []
+  try {
+    const a = JSON.parse(text)
+    return Array.isArray(a) ? a : []
+  } catch (e) { return [] }
+}
+
+// The sidecar's other_links as stored in the otherLinks column: http(s)
+// urls only, the known string fields, '' when there are none.
+function sidecarOtherLinks(sc) {
+  const out = []
+  for (const o of (sc && Array.isArray(sc.other_links)) ? sc.other_links : []) {
+    if (!o || typeof o.url !== 'string' || !/^https?:\/\//i.test(o.url.trim())) continue
+    const e = { url: o.url.trim() }
+    for (const k of ['label', 'note', 'host']) if (typeof o[k] === 'string' && o[k].trim()) e[k] = o[k].trim()
+    out.push(e)
+  }
+  return out.length ? JSON.stringify(out) : ''
+}
+
 function parseVideoRow(row) {
   const v = { ...row, isFavorite: row.isFavorite === 1 }
+  if ('otherLinks' in row) v.otherLinks = parseOtherLinks(row.otherLinks)
   try { v.threadTags = JSON.parse(row.threadTags || '[]') } catch (e) { v.threadTags = [] }
   try { v.videoLinks = JSON.parse(row.videoLinks || '{}') } catch (e) { v.videoLinks = {} }
   try { v.funscriptLinks = JSON.parse(row.funscriptLinks || '{}') } catch (e) { v.funscriptLinks = {} }
@@ -1179,7 +1209,8 @@ function serveVideosPage(req, res) {
       isFavorite: row.isFavorite === 1,
       threadTags: JSON.parse(row.threadTags || '[]'),
       videoLinks: JSON.parse(row.videoLinks || '{}'),
-      funscriptLinks: JSON.parse(row.funscriptLinks || '{}')
+      funscriptLinks: JSON.parse(row.funscriptLinks || '{}'),
+      otherLinks: parseOtherLinks(row.otherLinks)
     }))
 
     res.writeHead(200, {
@@ -3679,7 +3710,7 @@ async function updateMissingFunscriptLinks(onlyFolders) {
 const AUTO_TAGS_FIXED = ['multi-axis', 'single-axis', 'script-only', 'variant']
 const AUTO_TAG_VARIANT_PREFIX = 'variant:'
 const SIDECAR_NAME = 'funlib.json'
-const SIDECAR_MAX_VERSION = 2 // v2: variants[] / posted_by / variants[].author
+const SIDECAR_MAX_VERSION = 3 // v2: variants[] / posted_by / variants[].author; v3: other_links[]
 
 // Parsed sidecars kept between auto-sync passes: lowercased file path ->
 // data (null = no usable file). Opening ~5,000 small files costs seconds on
@@ -3926,11 +3957,12 @@ function computeRowMetadata(row, sidecar, group) {
     }
   }
   const variantAuthor = typeof g.variantAuthor === 'string' ? g.variantAuthor : ''
+  const otherLinks = sidecarOtherLinks(sc)
 
   const next = {
     threadOPName: author, threadTags: JSON.stringify(tags), threadCategory: category, sourceURL, threadID, threadPostDate: postDate,
     workKey: g.workKey, variantLabel: g.variantLabel, isPrimary: g.isPrimary ? 1 : 0, inheritAxes: g.inheritAxes ? 1 : 0,
-    postedBy, postedByURL, variantAuthor,
+    postedBy, postedByURL, variantAuthor, otherLinks,
   }
   const changed = {}
   for (const [k, v] of Object.entries(next)) if (row[k] !== v) changed[k] = v
@@ -3943,7 +3975,7 @@ async function applyLibraryMetadata(opts) {
   if (!(opts && opts.reuseSidecars)) sidecarFileCache.clear()
   try {
     const db = openDb()
-    const rows = db.prepare("SELECT id, threadURL, threadID, threadName, threadTags, threadPostDate, threadCategory, threadOPName, videoLinks, funscriptLinks, axisCount, sourceURL, workKey, variantLabel, isPrimary, inheritAxes, postedBy, postedByURL, variantAuthor FROM videos WHERE threadURL LIKE 'local://%'").all()
+    const rows = db.prepare("SELECT id, threadURL, threadID, threadName, threadTags, threadPostDate, threadCategory, threadOPName, videoLinks, funscriptLinks, axisCount, sourceURL, workKey, variantLabel, isPrimary, inheritAxes, postedBy, postedByURL, variantAuthor, otherLinks FROM videos WHERE threadURL LIKE 'local://%'").all()
     const sidecarCache = new Map()
     const stmtCache = new Map()
     let updated = 0, withSidecar = 0, rowCount = 0, inCloud = 0

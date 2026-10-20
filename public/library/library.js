@@ -442,6 +442,10 @@
       var author = v.threadOPName && v.threadOPName !== 'Local Scan' ? v.threadOPName : '';
       // Topic OP (sidecar posted_by); shown next to the work author when it differs
       var poster = v.postedBy && v.postedBy.toLowerCase() !== author.toLowerCase() ? v.postedBy : '';
+      // Paid / store / membership links from the post (sidecar other_links)
+      var otherLinks = (Array.isArray(v.otherLinks) ? v.otherLinks : []).filter(function (o) {
+        return o && /^https?:\/\//i.test(o.url || '');
+      });
       var posterHtml = poster
         ? (v.postedByURL ? '<a class="poster" href="' + esc(v.postedByURL) + '" target="_blank" rel="noopener" title="發帖者 ' + esc(poster) + '">' + esc(poster) + '</a>' : '<span class="poster" title="發帖者">' + esc(poster) + '</span>')
         : '';
@@ -465,7 +469,13 @@
             '<button data-act="edit">✎ 編輯</button>' +
             '<button data-act="reveal" title="在檔案總管顯示">📂</button>' +
             (v.sourceURL ? '<button data-act="source" title="原帖">🔗</button>' : '') +
+            (otherLinks.length ? '<button data-act="links" title="帖子裡的其他連結（付費版、商店、贊助頁）">🛒 ' + otherLinks.length + '</button>' : '') +
           '</div>' +
+          (otherLinks.length ? '<ul class="other-links" hidden>' + otherLinks.map(function (o) {
+            return '<li><a href="' + esc(o.url) + '" target="_blank" rel="noopener noreferrer">' + esc(o.label || o.host || o.url) + '</a>' +
+              (o.host && o.label ? ' <span class="host">' + esc(o.host) + '</span>' : '') +
+              (o.note ? ' <span class="note">' + esc(o.note) + '</span>' : '') + '</li>';
+          }).join('') + '</ul>' : '') +
         '</div>' +
       '</article>';
     });
@@ -501,6 +511,10 @@
           else if (act === 'edit') openEdit(v);
           else if (act === 'reveal') fetch('/api/videos/' + encodeURIComponent(v.id) + '/reveal', { method: 'POST' }).catch(function () {});
           else if (act === 'source' && v.sourceURL) window.open(v.sourceURL, '_blank');
+          else if (act === 'links') {
+            var list = card.querySelector('.other-links');
+            if (list) list.hidden = !list.hidden;
+          }
         });
       });
     });

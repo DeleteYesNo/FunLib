@@ -1,4 +1,4 @@
-# 媒體庫版面與 `funlib.json` 約定（v2，2026-09-18 修訂）
+# 媒體庫版面與 `funlib.json` 約定（v3，2026-10-20 修訂：新增 `other_links`）
 
 FunPairDL（下載、整理）與 FunLib（索引、播放）之間唯一的介面就是磁碟上的資料夾版面與這份約定。兩個 repo 各放一份相同內容；改動時**兩邊一起改**並把 `version` 加一。
 
@@ -44,7 +44,7 @@ FunPairDL（下載、整理）與 FunLib（索引、播放）之間唯一的介�
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "title": "(Theobrobine) Mockgame - Lina X Demo",
   "author": "Theobrobine",
   "posted_by": "scripterName",
@@ -57,9 +57,9 @@ FunPairDL（下載、整理）與 FunLib（索引、播放）之間唯一的介�
   },
   "category": { "id": 14, "name": "Free Scripts" },
   "tags": ["multi-axis", "genshin-impact", "3d"],
-  "posted_at": "2026-03-09T03:42:55Z",
+  "posted_at": "2026-01-01T00:00:00Z",
   "downloaded_at": "2026-03-10T01:02:03Z",
-  "pair_id": "59fb9fada842",
+  "pair_id": "a1b2c3d4e5f6",
   "variants": [
     { "label": "Main", "primary": true, "author": "scripterName",
       "files": { "L0": "Work.funscript", "surge": "Work.surge.funscript", "sway": "Work.sway.funscript" } },
@@ -68,13 +68,17 @@ FunPairDL（下載、整理）與 FunLib（索引、播放）之間唯一的介�
     { "label": "Remake", "author": "otherScripter", "video": "Work (Remake).mp4",
       "files": { "L0": "Work (Remake).funscript" } }
   ],
+  "other_links": [
+    { "url": "https://www.patreon.com/posts/example-123", "label": "Full version",
+      "note": "4K + extra scenes", "host": "patreon.com" }
+  ],
   "notes": ""
 }
 ```
 
 | 欄位 | 型別 | 寫入者從哪來 | FunLib 對應 |
 |---|---|---|---|
-| `version` | 整數 | 目前 2 | 不認識的版本照最新已知版本解讀並記 log |
+| `version` | 整數 | 目前 3（v3 新增 `other_links`；v2 檔照讀） | 不認識的版本照最新已知版本解讀並記 log |
 | `title` | 字串 | 帖子標題 | 只作參考，列名仍用檔名 |
 | `author` | 字串 | 標題的 `(Author)` 前綴（作品／動畫作者），**論壇資料不會覆蓋** | `threadOPName` |
 | `author_url` | 字串 | 保留，目前不寫 | 目前不使用 |
@@ -94,13 +98,14 @@ FunPairDL（下載、整理）與 FunLib（索引、播放）之間唯一的介�
 | `variants[].inherit_axes` | 布林，預設 true | 只想單軸播的變體設 false | `inheritAxes`：播放時缺的軸從主版本補 |
 | `variants[].author` | 字串 | 該套腳本的作者（面板／帖子上的腳本作者；可省略） | 變體選單標示「哪個作者是哪個」 |
 | `variants[].video` | 字串 | 該變體自己的影片檔名（相對作品資料夾；省略＝用作品的影片） | 該變體的列用這支影片與它的縮圖；媒體庫與播放器切換變體時一併切換 |
+| `other_links[]` | 陣列 `{url, label?, note?, host?}` | 帖子（OP 與 OP 後續回覆）裡下載器不抓的連結：Patreon、FANBOX、Gumroad、DLsite、DMM 等付費／商店／會員頁。`label` 是連結文字，`note` 是發帖者寫在連結旁的說明。依 url 合併，不覆蓋既有項目 | `otherLinks`：媒體庫卡片的 🛒 按鈕展開連結清單 |
 
 ## FunLib 的資料模型與推導規則
 
 - 資料庫一列 = 一套腳本。同一作品的列共用 `workKey`，恰好一列是 `isPrimary`。媒體庫預設一個作品一張卡片（只列主版本），播放器與手機頁有變體選單可切換；Shuffle／Play All 預設每個作品只取一個變體。
 - 分組規則：有 `variants[]` 時以它為準——`files.L0` 對到的列都屬於這個資料夾的作品，**即使該列的影片是 `<作品> (<Label>).mp4`**（v2 起，FunLib 不能再只靠影片主幹推作品鍵）。沒有 `variants[]` 時：影片主幹是腳本主幹的前綴且下一字元非英數 → 同一作品；`.alt*/` 子夾 → 上層作品；`No Video/<作品>/` 內以資料夾名分組；媒體庫根目錄直接放的檔案不分組。
 - 變體播放：變體自己的檔案優先，缺的軸從主版本補（`inherit_axes` 預設 true）。
-- `author`：sidecar 優先；否則列名開頭的 `(Author)` 或 `[Author]` 前綴（跳過 `(CS-FREE-0118)` 這類包碼、排除 `(Multi-axis)` `(Unknown)` 等描述性前綴）；沒有就留 `Local Scan`。
+- `author`：sidecar 優先；否則列名開頭的 `(Author)` 或 `[Author]` 前綴（跳過 `(ZZ-FREE-0002)` 這類包碼、排除 `(Multi-axis)` `(Unknown)` 等描述性前綴）；沒有就留 `Local Scan`。
 - 自動標籤（固定字彙，掃描時重算，不會蓋掉使用者手動加的其他標籤）：`multi-axis` / `single-axis`、`script-only`、`variant`、`variant:<label>`。
 - 合併規則：`threadTags` = 使用者既有標籤 ∪ sidecar `tags` ∪ 自動標籤，再移除「這次沒算出來」的自動標籤（只動固定字彙與 `variant:*`）。
 
@@ -119,7 +124,7 @@ FunLib 的刪除永遠是「搬進垃圾桶」，不直接刪檔：
 ```json
 {"id":"k3f9…","ts":"2026-09-18T10:00:00.000Z","action":"trash","scope":"variant","folderIdx":1,"stamp":"20260918-100000",
  "work":"Work","title":"Work (Soft)","label":"Soft","rowIds":["…"],"titles":["Work (Soft)"],
- "paths":["Work/Work (Soft).funscript"],"pair_id":"59fb9fada842","source_url":"https://discuss.eroscripts.com/t/some-slug/12345"}
+ "paths":["Work/Work (Soft).funscript"],"pair_id":"a1b2c3d4e5f6","source_url":"https://discuss.eroscripts.com/t/some-slug/12345"}
 {"id":"…","ts":"…","action":"restore","ref":"k3f9…","paths":["Work/Work (Soft).funscript"]}
 {"id":"…","ts":"…","action":"purge","ref":"k3f9…"}
 ```

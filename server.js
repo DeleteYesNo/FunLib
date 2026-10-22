@@ -2846,9 +2846,9 @@ function mediaUrlFolderIdx(url) {
 // work folder. Only lstat on the local side, so it never waits on the cloud.
 // cache: Map(lowercased dir -> isLink).
 function behindLink(absPath, root, cache) {
-  const top = path.resolve(root).toLowerCase()
-  let dir = path.dirname(path.resolve(absPath))
-  while (dir.toLowerCase().startsWith(top + path.sep)) {
+  // From the root down: a folder inside a link is on the cloud drive, and an
+  // lstat there waits on the cloud (seconds each, blocking the server).
+  for (const dir of foldersBelow(root, absPath)) {
     const key = dir.toLowerCase()
     let link = cache.get(key)
     if (link === undefined) {
@@ -2857,31 +2857,36 @@ function behindLink(absPath, root, cache) {
       cache.set(key, link)
     }
     if (link) return true
-    const parent = path.dirname(dir)
-    if (parent === dir) break
-    dir = parent
   }
   return false
+}
+
+// The folders between root (exclusive) and absPath's folder, top first.
+function foldersBelow(root, absPath) {
+  const top = path.resolve(root)
+  const rel = path.relative(top, path.dirname(path.resolve(absPath)))
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return []
+  const out = []
+  let dir = top
+  for (const part of rel.split(path.sep)) { dir = path.join(dir, part); out.push(dir) }
+  return out
 }
 
 // True when absPath sits behind a junction/symlink that points nowhere right
 // now — a cloud-tier work folder while the cloud drive is not mounted. Its
 // files are unavailable, not deleted. cache: Map(lowercased dir -> dead).
 function behindDeadLink(absPath, root, cache) {
-  const top = path.resolve(root).toLowerCase()
-  let dir = path.dirname(path.resolve(absPath))
-  while (dir.toLowerCase().startsWith(top + path.sep)) {
+  // Top first, and stop at the first link: see behindLink.
+  for (const dir of foldersBelow(root, absPath)) {
     const key = dir.toLowerCase()
-    let dead = cache.get(key)
-    if (dead === undefined) {
-      dead = false
-      try { if (fs.lstatSync(dir).isSymbolicLink() && !fs.existsSync(dir)) dead = true } catch (e) {}
-      cache.set(key, dead)
+    let state = cache.get(key) // 'dead' | 'link' | 'dir'
+    if (state === undefined) {
+      state = 'dir'
+      try { if (fs.lstatSync(dir).isSymbolicLink()) state = fs.existsSync(dir) ? 'link' : 'dead' } catch (e) {}
+      cache.set(key, state)
     }
-    if (dead) return true
-    const parent = path.dirname(dir)
-    if (parent === dir) break
-    dir = parent
+    if (state === 'dead') return true
+    if (state === 'link') return false
   }
   return false
 }

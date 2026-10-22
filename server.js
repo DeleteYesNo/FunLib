@@ -1,3 +1,8 @@
+// libuv's 4 file threads are shared by every fs call. A file on the cloud
+// drive can take seconds to answer, and four of those (a stream, a stat, a
+// background job) would leave the rest of the server waiting. Set before the
+// pool is first used.
+process.env.UV_THREADPOOL_SIZE = process.env.UV_THREADPOOL_SIZE || '16'
 const path = require('path')
 const http = require('http')
 const fs = require('fs')
@@ -564,7 +569,9 @@ async function buildAxisStyles(opts) {
         const fp = mediaUrlToPath(url)
         if (!fp) continue
         let doc = null
-        try { doc = JSON.parse(fs.readFileSync(fp, 'utf8')) } catch (e) { doc = null }
+        // Async: a cloud-tier work's script is read through the cloud drive,
+        // and a sync read would stop the whole server until it arrives.
+        try { doc = JSON.parse(await fs.promises.readFile(fp, 'utf8')) } catch (e) { doc = null }
         if (!doc) continue
         const part = AxisStyle.axesFromFunscriptJson(doc, label, path.basename(fp))
         for (const aid of Object.keys(part)) if (!axes[aid]) axes[aid] = part[aid]
@@ -1593,8 +1600,8 @@ function extractThumbnail(videoPath, outputPath) {
 // re-downloaded file is tried again while the same broken file is not.
 // Timeouts get a few more chances before they count as final.
 const THUMB_FAIL_MAX_TIMEOUTS = 3
-function thumbFileKey(videoPath) {
-  try { const st = fs.statSync(videoPath); return videoPath + '|' + st.size + '|' + Math.floor(st.mtimeMs) } catch (e) { return videoPath }
+async function thumbFileKey(videoPath) {
+  try { const st = await fs.promises.stat(videoPath); return videoPath + '|' + st.size + '|' + Math.floor(st.mtimeMs) } catch (e) { return videoPath }
 }
 function parseThumbFail(text) {
   try { const o = JSON.parse(text || ''); return o && typeof o === 'object' ? o : null } catch (e) { return null }
@@ -1665,7 +1672,8 @@ async function generateAllThumbnails(opts) {
         if (typeof link === 'string' && link.startsWith('/media/')) {
           const relPath = decodeURIComponent(link.slice('/media/'.length))
           const fullPath = resolveMediaPath(relPath)
-          if (fullPath && fs.existsSync(fullPath)) {
+          // Async: on the cloud drive a sync check would stop the server.
+          if (fullPath && await fs.promises.access(fullPath).then(() => true, () => false)) {
             localVideoPath = fullPath
             break
           }
@@ -1687,7 +1695,7 @@ async function generateAllThumbnails(opts) {
 
       // Known bad file (same path / size / mtime as when it failed): don't
       // spend three ffmpeg runs on it again.
-      const fileKey = thumbFileKey(localVideoPath)
+      const fileKey = await thumbFileKey(localVideoPath)
       const memo = parseThumbFail(row.thumbFail)
       if (thumbFailIsFinal(memo, fileKey)) {
         results.givenUp++

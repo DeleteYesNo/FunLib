@@ -253,11 +253,34 @@ function newestMtime(dir) {
   return t
 }
 
+// Work folders the library has rows for ("<root>|<folder name>", lower
+// case). The scan does not go into a cloud work, so a folder pushed before
+// FunLib imported it would never show up in the library (2026-10-22: 149).
+function libraryWorks() {
+  const Database = require('better-sqlite3')
+  const db = new Database(path.join(DATA_DIR, 'erodeck.db'), { readonly: true })
+  const known = new Set()
+  try {
+    for (const r of db.prepare('SELECT videoLinks, funscriptLinks FROM videos').all()) {
+      for (const col of [r.videoLinks, r.funscriptLinks]) {
+        let links = {}
+        try { links = JSON.parse(col || '{}') } catch (e) {}
+        for (const u of Object.values(links)) {
+          const m = typeof u === 'string' && /^\/media\/(\d+)\/([^/]+)\//.exec(u)
+          if (m && roots[+m[1]]) known.add((roots[+m[1]] + '|' + decodeURIComponent(m[2])).toLowerCase())
+        }
+      }
+    }
+  } finally { db.close() }
+  return known
+}
+
 function push(works, dryRun, minAgeHours, opts = {}) {
-  const sum = { pushed: 0, failed: 0, inCloud: 0, recent: 0 }
+  const sum = { pushed: 0, failed: 0, inCloud: 0, recent: 0, notInLibrary: 0 }
   const batch = Math.max(1, opts.batch || 8)
+  opts.known = libraryWorks()
   for (let i = 0; i < works.length; i += batch) pushBatch(works.slice(i, i + batch).map(w => path.resolve(w)), dryRun, minAgeHours, opts, sum)
-  say(`done: ${sum.pushed} pushed, ${sum.failed} failed, ${sum.inCloud} already in the cloud, ${sum.recent} changed recently`)
+  say(`done: ${sum.pushed} pushed, ${sum.failed} failed, ${sum.inCloud} already in the cloud, ${sum.recent} changed recently, ${sum.notInLibrary} not in the library yet`)
 }
 
 function pushBatch(works, dryRun, minAgeHours, opts, sum) {
@@ -273,6 +296,7 @@ function pushBatch(works, dryRun, minAgeHours, opts, sum) {
       // is likely to be watched soon): leave it local for now.
       const ageH = (Date.now() - newestMtime(work)) / 3600e3
       if (ageH < minAgeHours) { sum.recent++; say(`skip (changed ${ageH.toFixed(1)} h ago):`, work); continue }
+      if (!opts.known.has((rootOf(work) + '|' + path.basename(work)).toLowerCase())) { sum.notInLibrary++; say('skip (not in the library yet):', work); continue }
       const files = listFiles(work), bytes = files.reduce((a, f) => a + f.size, 0)
       const w = { work, t0: Date.now(), files, bytes, rp: remotePath(work), mp: mountPath(work), pend: pendingDir(work) }
       if (dryRun) { say(`would push ${(bytes / 1e6).toFixed(0)} MB  ${work} -> ${w.rp}`); continue }

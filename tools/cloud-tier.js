@@ -1,7 +1,7 @@
 // Move whole work folders to a cloud drive and back, without FunLib noticing.
 //
 //   node tools/cloud-tier.js status
-//   node tools/cloud-tier.js plan [--max-mbps 30] [--out plan.json]
+//   node tools/cloud-tier.js plan [--max-mbps 16] [--out plan.json]
 //   node tools/cloud-tier.js push <work folder>... | --plan plan.json [--limit N] [--shard i/n] [--min-age-hours 24]
 //                                 [--batch 8] [--bwlimit "09:00,3M 01:00,6M"] [--dry-run]
 //   node tools/cloud-tier.js commit [<work folder>...]      (delete the local copies kept by push)
@@ -213,7 +213,10 @@ function index(rebuild) {
 }
 
 function plan() {
-  const max = Number(flag('--max-mbps', 30)), out = flag('--out', null)
+  // Played straight from the mount, a video above ~16 Mbps stalls now and
+  // then even with parallel chunk reads (2026-10-23, headless Brave: 1 in 10
+  // at 22 Mbps); those works stay local.
+  const max = Number(flag('--max-mbps', 16)), out = flag('--out', null)
   const picks = []; let skipped = { vr: 0, bitrate: 0, unreadable: 0, linked: 0, noVideo: 0 }
   for (const root of roots) {
     if (!fs.existsSync(root)) continue

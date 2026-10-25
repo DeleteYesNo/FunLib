@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    # windows-2022: node-gyp in Node 24.13's npm does not recognise the newer
+    # images' Visual Studio, and two native modules are built here
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

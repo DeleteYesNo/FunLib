@@ -15,6 +15,9 @@ node_modules/
 # sources; the compiled Next.js app in .next/ is the only copy of the
 # media-library UI and is required to run.
 
+# ── Release build output (packaging/build.ps1) ───────────────────────
+dist/
+
 # ── One-off scratch scripts and dumps ────────────────────────────────
 tmp_check*.js
 vlist.json
@@ -33,5 +36,8 @@ Desktop.ini
 
 # ── Private notes live in the FunLib-notes repo, never here ──────────
 HANDOFF*.md
+# The development log too (FunLib-notes/FunLib-DEVLOG.md): it names drives,
+# folders and the cloud setup of one machine
+DEVLOG.md
 notes/
 _*report*.md

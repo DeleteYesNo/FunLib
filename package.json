@@ -4,15 +4,8 @@
   "description": "Local funscript media library, multi-axis player and phone remote. Based on EroDeck 0.2.0 by archon-dev (MIT).",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint",
-    "type-check": "tsc --noEmit",
-    "build-dist": "node scripts/build.js",
-    "migrate-db": "node scripts/migrate-old-db.js",
-    "debug-dates": "node scripts/debug-dates.js",
-    "start-sfw": "cross-env NEXT_PUBLIC_SFW=1 next dev"
+    "start": "node server.js",
+    "package": "powershell -ExecutionPolicy Bypass -File packaging/build.ps1"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
@@ -27,12 +20,14 @@
     "lucide-react": "^0.344.0",
     "nanoid": "^5.1.5",
     "next": "^15.3.3",
-    "node-hide-console-window": "^2.2.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "systray2": "^2.1.4",
     "ws": "^8.18.2",
     "zustand": "^4.5.1"
+  },
+  "optionalDependencies": {
+    "node-hide-console-window": "^2.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

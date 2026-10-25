@@ -10,7 +10,14 @@ const net = require('net')
 const os = require('os')
 const { execFile, exec } = require('child_process')
 const SysTray = require('systray2').default
-const { hideConsole, showConsole: showConsoleWin } = require('node-hide-console-window')
+// Optional native module (compiled at install): where it could not be built,
+// the console window simply stays visible.
+let hideConsole = () => {}, showConsoleWin = () => {}
+try {
+  ({ hideConsole, showConsole: showConsoleWin } = require('node-hide-console-window'))
+} catch (e) {
+  console.warn('> node-hide-console-window unavailable, the console stays visible:', e.message)
+}
 const { WebSocketServer } = require('ws')
 
 // --- Data locations ---
@@ -27,6 +34,7 @@ const DEFAULT_THUMBNAILS_DIR = path.join(__dirname, 'public', 'thumbnails')
 const THUMBNAILS_DIR = process.env.ERODECK_THUMBNAILS_DIR ? path.resolve(process.env.ERODECK_THUMBNAILS_DIR)
   : (DATA_DIR_OVERRIDDEN ? path.join(DATA_DIR, 'thumbnails') : DEFAULT_THUMBNAILS_DIR)
 const THUMBNAILS_FALLBACK_DIR = THUMBNAILS_DIR.toLowerCase() !== DEFAULT_THUMBNAILS_DIR.toLowerCase() ? DEFAULT_THUMBNAILS_DIR : null
+fs.mkdirSync(DATA_DIR, { recursive: true })  // a fresh install has no data folder yet
 
 // --- Settings ---
 const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json')
@@ -383,16 +391,17 @@ if (
 
 // --- Multi-folder media config ---
 const FOLDERS_CONFIG_PATH = path.join(DATA_DIR, 'folders.json')
-const DEFAULT_MEDIA_DIR = 'D:\\Media'
 
+// No folders.json yet (first start): no media folders until some are added
+// under Tools → Folders.
 function loadFolderConfig() {
   try {
     if (fs.existsSync(FOLDERS_CONFIG_PATH)) {
       const data = JSON.parse(fs.readFileSync(FOLDERS_CONFIG_PATH, 'utf-8'))
-      if (Array.isArray(data.folders) && data.folders.length > 0) return data.folders
+      if (Array.isArray(data.folders)) return data.folders
     }
   } catch (e) { console.error('> Failed to load folders.json:', e.message) }
-  return [DEFAULT_MEDIA_DIR]
+  return []
 }
 
 function saveFolderConfig(folders) {
@@ -404,7 +413,21 @@ let MEDIA_DIRS = loadFolderConfig()
 console.log(`> Loaded ${MEDIA_DIRS.length} media folder(s):`, MEDIA_DIRS)
 
 // --- Thumbnail generation ---
-const FFMPEG_PATH = 'C:\\Program Files\\ffmpeg-7.0.2-essentials_build\\bin\\ffmpeg.exe'
+// ffmpeg: ERODECK_FFMPEG, else the copy the release zip ships (ffmpeg\ffmpeg.exe),
+// else PATH (winget installs land there), else an unzipped build under
+// Program Files (…\ffmpeg-*\bin). None: no thumbnails, everything else works.
+function findFfmpeg() {
+  const candidates = [process.env.ERODECK_FFMPEG, path.join(__dirname, 'ffmpeg', 'ffmpeg.exe')]
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) if (dir) candidates.push(path.join(dir, 'ffmpeg.exe'))
+  try {
+    for (const d of fs.readdirSync(process.env.ProgramFiles || 'C:\\Program Files')) {
+      if (/ffmpeg/i.test(d)) candidates.push(path.join(process.env.ProgramFiles || 'C:\\Program Files', d, 'bin', 'ffmpeg.exe'))
+    }
+  } catch (e) {}
+  return candidates.find(p => { try { return !!p && fs.statSync(p).isFile() } catch (e) { return false } }) || null
+}
+const FFMPEG_PATH = findFfmpeg()
+console.log('> ffmpeg:', FFMPEG_PATH || 'not found, thumbnails are off')
 
 // Ensure thumbnails directory exists
 if (!fs.existsSync(THUMBNAILS_DIR)) {
@@ -620,9 +643,28 @@ function serveAxisStyles(req, res) {
   }
 }
 
-// Ensure 'duration' column exists (migration for existing DBs)
+// Schema. EroDeck created its tables with a setup script FunLib never had, so
+// on a first start (no erodeck.db yet) the original two tables are created
+// here; the columns added since then follow as migrations.
 try {
   const _migDb = require('better-sqlite3')(DB_PATH)
+  _migDb.exec(`
+    CREATE TABLE IF NOT EXISTS videos (
+      id TEXT PRIMARY KEY, threadURL TEXT NOT NULL, threadID INTEGER NOT NULL, threadSlug TEXT NOT NULL,
+      threadName TEXT NOT NULL, threadTags TEXT DEFAULT '[]', threadPostDate TEXT NOT NULL,
+      threadCategory INTEGER NOT NULL, threadOPName TEXT NOT NULL, threadOPAvatarURL TEXT NOT NULL,
+      thumbnailUrl TEXT NOT NULL, videoLinks TEXT DEFAULT '{}', funscriptLinks TEXT DEFAULT '{}',
+      importDate TEXT NOT NULL, isFavorite INTEGER DEFAULT 0, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS import_queue (
+      id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT DEFAULT 'pending',
+      createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_videos_importDate ON videos(importDate);
+    CREATE INDEX IF NOT EXISTS idx_videos_isFavorite ON videos(isFavorite);
+    CREATE INDEX IF NOT EXISTS idx_videos_threadCategory ON videos(threadCategory);
+    CREATE INDEX IF NOT EXISTS idx_videos_threadID ON videos(threadID);
+    CREATE INDEX IF NOT EXISTS idx_import_queue_createdAt ON import_queue(createdAt);
+    CREATE INDEX IF NOT EXISTS idx_import_queue_status ON import_queue(status);
+  `)
   const cols = _migDb.pragma('table_info(videos)').map(c => c.name)
   if (!cols.includes('duration')) {
     _migDb.exec('ALTER TABLE videos ADD COLUMN duration INTEGER DEFAULT 0')
@@ -671,7 +713,7 @@ try {
     console.log('> Migration: added thumbFail column to videos table')
   }
   _migDb.close()
-} catch (e) { /* DB may not exist yet, that's fine */ }
+} catch (e) { console.error('> Database schema / migration failed:', e.message) }
 
 const Database = require('better-sqlite3')
 
@@ -1624,9 +1666,9 @@ async function generateAllThumbnails(opts) {
 
   try {
     // Check ffmpeg exists
-    if (!fs.existsSync(FFMPEG_PATH)) {
+    if (!FFMPEG_PATH || !fs.existsSync(FFMPEG_PATH)) {
       thumbnailGenerating = false
-      return { status: 'error', error: 'ffmpeg not found at ' + FFMPEG_PATH }
+      return { status: 'error', error: 'ffmpeg not found: put ffmpeg.exe on PATH or set ERODECK_FFMPEG' }
     }
 
     const db = openDb()

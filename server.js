@@ -4491,10 +4491,32 @@ function probePortAvailability(port) {
       resolve({ available: false, err })
     })
     tester.once('listening', () => {
-      tester.close(() => resolve({ available: true }))
+      tester.close(() => {
+        // Windows lets a 0.0.0.0 bind succeed while another program holds the
+        // same port on 127.0.0.1 or ::1 (Docker's Open WebUI on 3000 does), and
+        // then every http://localhost:<port> page FunLib opens reaches that
+        // program instead. Whoever answers on loopback owns the port.
+        loopbackAnswers(port).then((taken) => {
+          if (!taken) { resolve({ available: true }); return }
+          const err = new Error(`port ${port} answered on loopback by another program`)
+          err.code = 'EADDRINUSE'
+          resolve({ available: false, err })
+        })
+      })
     })
     tester.listen(port, hostname)
   })
+}
+
+function loopbackAnswers(port) {
+  const tryHost = (host) => new Promise((resolve) => {
+    const socket = net.connect({ port, host })
+    const done = (answered) => { socket.destroy(); resolve(answered) }
+    socket.setTimeout(500, () => done(false))
+    socket.once('connect', () => done(true))
+    socket.once('error', () => done(false))
+  })
+  return Promise.all([tryHost('127.0.0.1'), tryHost('::1')]).then((r) => r.some(Boolean))
 }
 
 async function findAvailablePort(startIndex) {

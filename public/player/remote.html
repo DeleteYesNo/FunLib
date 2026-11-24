@@ -757,8 +757,42 @@ function readStoredView() {
   } catch (e) { return 'player'; }
 }
 
+// The views share one document scroll, and the document shrinks to whichever
+// view is shown, so each view's offset has to be kept here. The inner scrollers
+// are kept too: not every browser remembers them through display:none.
+const VIEW_INNER_SCROLLERS = {
+  player: ['timelineLegend'],
+  library: ['libChips'],
+  queue: ['queueList']
+};
+const viewScroll = {}; // view -> { y, inner: { id: [left, top] } }
+let viewShown = false; // false until the first setRemoteView (page load)
+
+function saveViewScroll(name) {
+  const saved = { y: pageScrollY(), inner: {} };
+  VIEW_INNER_SCROLLERS[name].forEach(function(id) {
+    const node = document.getElementById(id);
+    if (node) saved.inner[id] = [node.scrollLeft, node.scrollTop];
+  });
+  viewScroll[name] = saved;
+}
+
+function restoreViewScroll(name) {
+  const saved = viewScroll[name] || { y: 0, inner: {} };
+  Object.keys(saved.inner).forEach(function(id) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    node.scrollLeft = saved.inner[id][0];
+    node.scrollTop = saved.inner[id][1];
+  });
+  setPageScrollY(saved.y);
+}
+
 function setRemoteView(name) {
   if (VIEW_NAMES.indexOf(name) < 0) name = 'player';
+  const switching = viewShown && name !== activeView;
+  if (switching) saveViewScroll(activeView); // before anything is hidden
+  viewShown = true;
   activeView = name;
   VIEW_NAMES.forEach(function(v) {
     const node = document.getElementById('view' + v.charAt(0).toUpperCase() + v.slice(1));
@@ -771,6 +805,8 @@ function setRemoteView(name) {
   try { localStorage.setItem('erodeck_remote_tab', name); } catch (e) {}
   // The canvas had zero width while hidden; redraw once it has a layout box.
   if (name === 'player') requestAnimationFrame(function() { drawTimeline(); });
+  // Before onRemoteViewChange, which measures where the list is scrolled to.
+  if (switching) restoreViewScroll(name);
   if (typeof window.onRemoteViewChange === 'function') {
     try { window.onRemoteViewChange(name); } catch (e) { console.error(e); }
   }
@@ -1019,10 +1055,24 @@ function closeSheet() {
 // for touch panning, so the body is also pinned at its scroll offset and the
 // offset restored on close. Idempotent: renderSheet() runs on every refresh.
 let sheetLockScrollY = 0;
+// The page's scroll offset, also while a sheet has the body pinned.
+function pageScrollY() {
+  const root = document.documentElement;
+  if (root.classList.contains('sheet-open')) return sheetLockScrollY;
+  return window.pageYOffset || root.scrollTop || 0;
+}
+function setPageScrollY(y) {
+  if (document.documentElement.classList.contains('sheet-open')) {
+    sheetLockScrollY = y;
+    document.body.style.top = (-y) + 'px';
+    return;
+  }
+  window.scrollTo(0, y);
+}
 function lockDocForSheet() {
   const root = document.documentElement;
   if (root.classList.contains('sheet-open')) return;
-  sheetLockScrollY = window.pageYOffset || root.scrollTop || 0;
+  sheetLockScrollY = pageScrollY();
   root.classList.add('sheet-open');
   document.body.style.position = 'fixed';
   document.body.style.top = (-sheetLockScrollY) + 'px';

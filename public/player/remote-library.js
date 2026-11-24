@@ -252,6 +252,7 @@ let total = 0;
 let pages = 1;
 let loading = false;
 let reqSeq = 0;         // every fetch bumps this; stale responses are dropped
+let listGen = 0;        // bumped when the list is rebuilt from page 1
 let lastError = '';
 let loadedOnce = false;
 let localBusy = false;  // a library_build_queue rpc is in flight from this phone
@@ -266,6 +267,8 @@ function loadPage(reset) {
     items = [];
     total = 0;
     pages = 1;
+    listGen++;
+    favKey = null; // the new list starts a new baseline
     clearGrid();
   }
   loading = true;
@@ -291,6 +294,7 @@ function loadPage(reset) {
       renderFooter();
       renderActionButtons();
       updatePlayingHighlight();
+      if (reset && view.favorite) refreshFavorites(true); // take the baseline
       // The observer flag lags layout; measure directly so a page that didn't
       // fill the screen pulls the next one, and a full one doesn't.
       if (sentinelNear()) maybeLoadMore();
@@ -500,64 +504,84 @@ function updateCardFav(v) {
 }
 // Favorites change behind the phone's back (desktop player heart, library
 // page, another phone). Re-read the id list — a few hundred ids at most —
-// and patch the stars; with the Favorites filter on, reload the list so new
-// ones appear and removed ones go.
+// and patch the stars; with the Favorites filter on and a different set than
+// the list was built from, mark it stale so new ones appear and removed ones
+// go once that doesn't throw the scroll position away.
 const FAV_SYNC_MIN_MS = 4000;
 let favSyncAt = 0;
 let favSyncBusy = false;
+let favKey = null; // the favorite ids the list was last compared with
 function refreshFavorites(force) {
   if (favSyncBusy || !loadedOnce) return;
   if (!force && Date.now() - favSyncAt < FAV_SYNC_MIN_MS) return;
   favSyncAt = Date.now();
-  if (view.favorite) {
-    if (!loading) loadPage(true);
-    return;
-  }
   favSyncBusy = true;
+  const gen = listGen;
   fetch('/api/library/favorites', { cache: 'no-store' })
     .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function(d) {
+      const idList = (d && Array.isArray(d.ids) ? d.ids : []).map(String).sort();
       const ids = {};
-      (d && Array.isArray(d.ids) ? d.ids : []).forEach(function(id) { ids[String(id)] = true; });
+      idList.forEach(function(id) { ids[id] = true; });
       let changed = false;
       items.forEach(function(v) {
         const on = !!ids[String(v.id)];
         if (on !== !!v.isFavorite) { v.isFavorite = on; updateCardFav(v); changed = true; }
       });
       if (changed && sheetIsOpen()) refreshSheet();
+      if (gen !== listGen) return; // rebuilt meanwhile: not its baseline
+      const key = idList.join(',');
+      const differs = changed || (favKey !== null && key !== favKey);
+      favKey = key;
+      if (view.favorite && differs) markLibraryStale('Favorites changed');
     })
     .catch(function() {})
     .then(function() { favSyncBusy = false; });
 }
 document.addEventListener('visibilitychange', function() {
   if (!document.hidden && currentView() === 'library') {
-    if (libraryStale) reloadStaleLibrary(); else refreshFavorites(false);
+    syncShownLibrary();
   }
 });
 
 // The server's folder watcher (or a scan) changed the library: `library`
-// frame from remote.html. Reload when it can't pull the list out from under
-// a finger: right away if the Library tab shows its top, otherwise once the
-// list is scrolled back to the top, the tab is reopened or the page is shown.
+// frame from remote.html. Reload only when that can't lose the user's place:
+// right away if the Library tab shows its top, otherwise once it does again.
+// Reopening the tab or the page keeps a scrolled list as it was.
 const LIB_TOP_PX = 120;
 let libraryStale = false;
+let staleText = '';     // what changed, until the user has been told
 function reloadStaleLibrary() {
   if (!libraryStale || !loadedOnce) return;
   libraryStale = false;
+  staleText = '';
   ensureFacets(true);
   loadPage(true);
 }
 function libraryAtTop() {
-  return !document.hidden && currentView() === 'library' && !sheetIsOpen() && (window.pageYOffset || 0) < LIB_TOP_PX;
+  return !document.hidden && currentView() === 'library' && !sheetIsOpen() && pageScrollY() < LIB_TOP_PX;
+}
+function tellStale() {
+  if (!staleText || document.hidden || currentView() !== 'library') return;
+  showToast(staleText + ' (scroll to top)');
+  staleText = '';
+}
+function markLibraryStale(text) {
+  libraryStale = true;
+  staleText = text;
+  if (libraryAtTop()) reloadStaleLibrary(); else tellStale();
+}
+// The Library tab (or the page on it) was just shown again.
+function syncShownLibrary() {
+  if (libraryStale && libraryAtTop()) { reloadStaleLibrary(); return; }
+  tellStale();
+  ensureFacets(false);
+  refreshFavorites(false);
 }
 window.onRemoteLibraryChanged = function(msg) {
   if (!loadedOnce) return; // the first open loads a fresh list anyway
-  libraryStale = true;
-  if (libraryAtTop()) { reloadStaleLibrary(); return; }
   const n = Number(msg && msg.imported) || 0;
-  if (!document.hidden && currentView() === 'library') {
-    showToast(n > 0 ? 'Library updated: ' + n + ' new (scroll to top)' : 'Library updated (scroll to top)');
-  }
+  markLibraryStale(n > 0 ? 'Library updated: ' + n + ' new' : 'Library updated');
 };
 window.addEventListener('scroll', function() {
   if (libraryStale && libraryAtTop()) reloadStaleLibrary();
@@ -1234,9 +1258,7 @@ window.onRemoteState = function(state) {
 };
 window.onRemoteViewChange = function(name) {
   if (name !== 'library') return;
-  if (libraryStale) { reloadStaleLibrary(); return; }
-  ensureFacets(false);
-  refreshFavorites(false);
+  syncShownLibrary();
   if (!loadedOnce && !loading) loadPage(true);
   else if (sentinelNear()) maybeLoadMore();
 };

@@ -42,8 +42,10 @@ const has = name => { const i = args.indexOf(name); if (i < 0) return false; arg
 
 // rclone's Windows local encoding reads a full-width "：" or "？" in a file
 // name as the ASCII character it stands in for — "directory not found", or a
-// remote name that no longer matches the local one. Local names go as they are.
-const LOCAL = ['--local-encoding', 'None']
+// remote name that no longer matches the local one. Only "Slash" is kept: with
+// no encoding at all ("None") a "／" is the one that breaks instead — a folder
+// named with it is "directory not found" and a file goes up as "‛／".
+const LOCAL = ['--local-encoding', 'Slash']
 function rclone(...a) { return execFileSync(cfg.rclone, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }) }
 // An upload can stall on the remote for hours with no error (2026-10-11: four
 // copies sat 18 h). Give it ten minutes plus 2 MB/s for its bytes (the scheduled push is
